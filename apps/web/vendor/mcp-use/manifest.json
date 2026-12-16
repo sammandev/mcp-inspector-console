@@ -1195,6 +1195,7 @@
     "client/components/prompts/PromptInputForm.tsx",
     "client/components/shared/SearchTabHeader.tsx",
     "client/components/tools/ToolExecutionPanel.tsx",
+    "client/components/tools/ToolInputForm.tsx",
     "client/components/tools/ToolResultDisplay.tsx",
     "client/components/tools/useToolExecution.ts",
     "client/components/ui/dropdown.tsx",

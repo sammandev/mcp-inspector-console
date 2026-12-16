@@ -343,9 +343,14 @@ test("the proxy forwards the server credential and closes an event stream on dis
 });
 
 test("the published interface connects to an MCP server and uses its tools, prompts, and resources", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const methods: string[] = [];
   const bundleCalls: unknown[] = [];
+  const draftCalls: unknown[] = [];
+  const bundleSchemas = {
+    bundle: { type: "object", properties: { files: { type: "array", items: { $ref: "#/$defs/file" } } } },
+    file: { type: "object", properties: { name: { type: "string" }, text: { type: "string" } }, required: ["name", "text"] },
+  };
   let failHandshakes = false;
   const server = createServer(async (request, response) => {
     if (request.method !== "POST") {
@@ -398,6 +403,10 @@ test("the published interface connects to an MCP server and uses its tools, prom
       return;
     }
 
+    if (message.method === "tools/call" && ["compare_plan_to_bundle", "compose_ini_bundle"].includes(message.params?.name ?? "")) {
+      draftCalls.push(message.params?.arguments);
+    }
+
     const results: Record<string, unknown> = {
       initialize: {
         protocolVersion: "2025-03-26",
@@ -416,6 +425,15 @@ test("the published interface connects to an MCP server and uses its tools, prom
         }, {
           name: "validate_ini_bundle",
           inputSchema: { type: "object" },
+        }, {
+          name: "compare_plan_to_bundle",
+          inputSchema: { type: "object", properties: { bundle: { $ref: "#/$defs/bundle" }, plan: { type: "object" } }, $defs: bundleSchemas },
+        }, {
+          name: "compose_ini_bundle",
+          inputSchema: { type: "object", properties: { comparison: { type: "object", properties: { bundle: { $ref: "#/$defs/bundle" } } } }, $defs: bundleSchemas },
+        }, {
+          name: "read_file_references",
+          inputSchema: { type: "object", properties: { files: { type: "array", items: { type: "string" } } } },
         }],
       },
       "tools/call": {
@@ -686,6 +704,43 @@ test("the published interface connects to an MCP server and uses its tools, prom
     await rpcPanel.getByRole("tab", { name: "Protocol", exact: true }).click();
     await rpcSwitch.click();
     await expect(rpcResize).toHaveCount(0);
+
+    await tabs.getByRole("button", { name: "Tools", exact: true }).click();
+    const addScripts = page.getByRole("button", { name: "Add scripts", exact: true });
+    await page.getByTestId("tool-item-read_file_references").click();
+    await expect(page.getByTestId("tool-param-files")).toBeVisible();
+    await expect(addScripts).toHaveCount(0);
+
+    const plan = { station: "Fixture Station" };
+    const keep = { name: "keep.txt", text: "keep\n" };
+    const bundle = { selected_flow: flow, dialect: "standard", files: [keep, { name: "main_flow.ini", text: "replace" }] };
+    const importedScripts = [{ ...scripts[0], text: `\uFEFF${scripts[0].text}` }, scripts[1]];
+    const uploads = importedScripts.map(({ name, text }) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) }));
+    const imported = { ...bundle, files: [keep, ...importedScripts] };
+    const chooseScripts = async () => {
+      await expect(addScripts).toBeVisible();
+      const chooser = page.waitForEvent("filechooser");
+      await addScripts.click();
+      await (await chooser).setFiles(uploads);
+    };
+    for (const { name, field, current, expected } of [
+      { name: "compare_plan_to_bundle", field: "bundle", current: bundle, expected: imported },
+      { name: "compose_ini_bundle", field: "comparison", current: { bundle, plan, flow_variant: "normal" }, expected: { bundle: imported, plan, flow_variant: "normal" } },
+    ]) {
+      await page.getByTestId(`tool-item-${name}`).click();
+      const editor = page.getByTestId(`tool-param-${field}`);
+      const priorCalls = draftCalls.length;
+      await editor.fill("{");
+      await chooseScripts();
+      await expect(page.getByRole("alert").filter({ hasText: `Fix the JSON in ${field}` })).toBeVisible();
+      await expect(editor).toHaveValue("{");
+      await editor.fill(JSON.stringify(current));
+      await chooseScripts();
+      await expect.poll(async () => JSON.parse(await editor.inputValue())).toEqual(expected);
+      expect(draftCalls).toHaveLength(priorCalls);
+      await page.getByTestId("tool-execution-execute-button").click();
+      await expect.poll(() => draftCalls[priorCalls]).toEqual({ [field]: expected });
+    }
 
     await tabs.getByRole("button", { name: "Prompts", exact: true }).click();
     await page.getByTestId("prompt-item-greet").click();

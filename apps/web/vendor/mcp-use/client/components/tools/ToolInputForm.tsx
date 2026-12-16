@@ -1,3 +1,4 @@
+// Modified for the combined Inspector: add Script Audit bundle file imports.
 import { Input } from "@/client/components/ui/input";
 import { Label } from "@/client/components/ui/label";
 import { Switch } from "@/client/components/ui/switch";
@@ -10,7 +11,22 @@ import {
   SelectValue,
 } from "@/client/components/ui/select";
 import type { Tool } from "@mcp-use/client/react";
+import { BundleScriptUpload } from "../../../../../src/features/BundleScriptUpload.js";
 import { extractEnumValues, resolveToolPropertySchema } from "./schema-utils";
+
+function getBundleUploadField(toolName: string, key: string, schema: unknown, root: Record<string, unknown>) {
+  const field = toolName === "compare_plan_to_bundle" && key === "bundle" ? "bundle"
+    : toolName === "compose_ini_bundle" && key === "comparison" ? "comparison" : null;
+  if (!field) return null;
+  const argument = resolveToolPropertySchema(schema, root);
+  const bundle = field === "bundle" ? argument : resolveToolPropertySchema(argument.properties?.bundle, root);
+  const files = resolveToolPropertySchema(bundle.properties?.files, root);
+  const file = resolveToolPropertySchema(files.items, root);
+  return argument.type === "object" && bundle.type === "object" && files.type === "array"
+    && file.type === "object"
+    && resolveToolPropertySchema(file.properties?.name, root).type === "string"
+    && resolveToolPropertySchema(file.properties?.text, root).type === "string" ? field : null;
+}
 
 interface ToolInputFormProps {
   selectedTool: Tool;
@@ -121,6 +137,7 @@ export function ToolInputForm({
           onToggleEmpty && (typedProp.type === "string" || isObjectOrArray);
 
         if (isObjectOrArray) {
+          const uploadField = getBundleUploadField(selectedTool.name, key, prop, inputSchema);
           return (
             <div key={key} className="space-y-2">
               <div className="flex items-start justify-between gap-2">
@@ -161,6 +178,15 @@ export function ToolInputForm({
                   </div>
                 )}
               </div>
+              {uploadField && (
+                <BundleScriptUpload
+                  key={selectedTool.name}
+                  field={uploadField}
+                  value={stringValue}
+                  disabled={sendEmptyFields?.has(key) ?? false}
+                  onChange={(value) => onArgChange(key, value)}
+                />
+              )}
               <Textarea
                 id={key}
                 data-testid={`tool-param-${key}`}

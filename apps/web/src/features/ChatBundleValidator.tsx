@@ -2,20 +2,19 @@ import { useRef, useState } from "react";
 import { ArrowRight, FileCheck, FileText, Paperclip, X } from "lucide-react";
 import { Button } from "@/client/components/ui/button";
 import { downloadJSON } from "@/client/utils/jsonUtils";
+import { mergeBundleScripts, type BundleScript } from "./BundleScriptUpload.js";
 
-const maxBundleBytes = 1_048_576;
 const mainFlowName = "main_flow.ini";
 const fieldClass = "min-w-0 w-full rounded-md border bg-background px-2 py-1.5 text-sm";
 export const bundleToolName = "validate_ini_bundle";
 
-type ScriptFile = { name: string; text: string; size: number };
 type BundleArguments = {
-  files: { name: string; text: string }[];
+  files: BundleScript[];
   dialect: string;
   selected_flow: string;
 };
 
-function getTestFlows(files: ScriptFile[]) {
+function getTestFlows(files: BundleScript[]) {
   const ordered = [...files].sort((left, right) =>
     Number(right.name.toLowerCase() === mainFlowName) - Number(left.name.toLowerCase() === mainFlowName));
   const flows = new Map<string, { header: string; inMain: boolean }>();
@@ -38,7 +37,7 @@ export function useBundleValidation({ connected, validate, openInTools }: {
   openInTools: () => void;
 }) {
   const picker = useRef<HTMLInputElement>(null);
-  const [files, setFiles] = useState<ScriptFile[]>([]);
+  const [files, setFiles] = useState<BundleScript[]>([]);
   const [dialect, setDialect] = useState("standard");
   const [flow, setFlow] = useState("");
   const [pending, setPending] = useState(false);
@@ -54,28 +53,10 @@ export function useBundleValidation({ connected, validate, openInTools }: {
 
   async function addScripts(selected: File[]) {
     if (!connected || busy || !selected.length) return;
-    if (selected.some((file) => !/\.(ini|txt)$/i.test(file.name))) {
-      setAttachmentError("Choose .ini or .txt scripts.");
-      return;
-    }
     setAttachmentError("");
-    const next = new Map<string, ScriptFile | File>(files.map((file) => [file.name.toLowerCase(), file]));
-    for (const file of selected) next.set(file.name.toLowerCase(), file);
-    if (next.size > 16 || [...next.values()].reduce((total, file) => total + file.size, 0) > maxBundleBytes) {
-      setAttachmentError("Choose up to 16 scripts totaling no more than 1 MiB.");
-      return;
-    }
     setReading(true);
     try {
-      const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-      const decoded = await Promise.all([...next.values()].map(async (file) => {
-        if (!(file instanceof File)) return file;
-        try {
-          return { name: file.name, size: file.size, text: decoder.decode(await file.arrayBuffer()) };
-        } catch {
-          throw new Error(`Could not read ${file.name} as UTF-8 text.`);
-        }
-      }));
+      const decoded = await mergeBundleScripts(files, selected);
       setFiles(decoded);
       if (!getTestFlows(decoded).some((option) => option.inMain && option.header === flow)) setFlow("");
       setValidationError("");
@@ -95,7 +76,7 @@ export function useBundleValidation({ connected, validate, openInTools }: {
     setResult(undefined);
     try {
       setResult(await validate({
-        files: files.map(({ name, text }) => ({ name, text })),
+        files,
         dialect,
         selected_flow: selectedFlow,
       }) ?? null);
