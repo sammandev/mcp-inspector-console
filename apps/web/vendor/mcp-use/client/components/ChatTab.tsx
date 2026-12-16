@@ -48,6 +48,7 @@ import { useOptionalAccount } from "../../../../src/accounts/AccountProvider.js"
 import { accountResourceId } from "../../../../src/accounts/api.js";
 import { AccountChatStorageProvider } from "../../../../src/accounts/storage.js";
 import { ModelPicker } from "../../../../src/accounts/ModelPicker.js";
+import { ChatBundleValidator } from "../../../../src/features/ChatBundleValidator.js";
 import { providerLabel } from "../../../../src/accounts/useAccountConfig.js";
 import type { SavedConfigurations } from "./chat/ConfigurationDialog";
 import { ConfigureEmptyState } from "./chat/ConfigureEmptyState";
@@ -1165,6 +1166,13 @@ export function ChatTab({
         meshAnimationPaused={configDialogOpen}
         onShaderFadeComplete={() => setShaderPhase("hidden")}
       >
+        {connection.tools?.some((tool) => tool.name === "validate_ini_bundle") && (
+          <ChatBundleValidator
+            key={connection.id}
+            connected={isConnected}
+            validate={(args) => connection.callTool("validate_ini_bundle", args)}
+          />
+        )}
         {content}
       </MeshTabBackground>
     );

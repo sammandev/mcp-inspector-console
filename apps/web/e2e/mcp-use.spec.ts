@@ -343,8 +343,9 @@ test("the proxy forwards the server credential and closes an event stream on dis
 });
 
 test("the published interface connects to an MCP server and uses its tools, prompts, and resources", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   const methods: string[] = [];
+  const bundleCalls: unknown[] = [];
   let failHandshakes = false;
   const server = createServer(async (request, response) => {
     if (request.method !== "POST") {
@@ -357,7 +358,7 @@ test("the published interface connects to an MCP server and uses its tools, prom
     const message = JSON.parse(Buffer.concat(chunks).toString()) as {
       id?: number | string;
       method: string;
-      params?: { arguments?: { name?: string }; uri?: string };
+      params?: { name?: string; arguments?: { name?: string }; uri?: string };
     };
     methods.push(message.method);
     if (message.id === undefined) {
@@ -370,6 +371,17 @@ test("the published interface connects to an MCP server and uses its tools, prom
         jsonrpc: "2.0",
         id: message.id,
         error: { code: -32000, message: "fixture reconnect failure" },
+      }));
+      return;
+    }
+
+    if (message.method === "tools/call" && message.params?.name === "validate_ini_bundle") {
+      bundleCalls.push(message.params.arguments);
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({
+        jsonrpc: "2.0",
+        id: message.id,
+        result: { content: [{ type: "text", text: "Bundle diagnostic: inspect step 1" }] },
       }));
       return;
     }
@@ -389,6 +401,9 @@ test("the published interface connects to an MCP server and uses its tools, prom
             properties: { name: { type: "string" } },
             required: ["name"],
           },
+        }, {
+          name: "validate_ini_bundle",
+          inputSchema: { type: "object" },
         }],
       },
       "tools/call": {
@@ -462,7 +477,30 @@ test("the published interface connects to an MCP server and uses its tools, prom
     await expect(page.getByTestId("server-info-diagnostics")).toContainText("Connection diagnostics");
     await expect(page.getByTestId("server-info-diagnostics")).toContainText("ready");
     await tabs.getByRole("button", { name: "Chat", exact: true }).click();
-    await expect(page.getByTestId("chat-input")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Configure Your LLM Provider" })).toBeVisible();
+    await page.getByRole("button", { name: "Test Script Bundle" }).click();
+    const bundle = page.getByRole("dialog", { name: "Test Script Bundle" });
+    const scripts = [
+      { name: "MAIN_FLOW.ini", text: "[TEST FLOW:Production]\r\nstep=Main\r\n" },
+      { name: "support.txt", text: "[Main]\n; extra step\n" },
+    ];
+    await bundle.getByLabel("Upload test scripts").setInputFiles(
+      [...scripts, { name: "unused.ini", text: "unused" }].map(({ name, text }) => ({
+        name, mimeType: "text/plain", buffer: Buffer.from(text),
+      })),
+    );
+    await bundle.getByRole("button", { name: "Remove unused.ini" }).click();
+    await bundle.getByLabel("Bundle dialect").selectOption("checker_legacy");
+    await bundle.getByLabel("Test flow", { exact: true }).fill("[TEST FLOW:Production]");
+    expect(bundleCalls).toEqual([]);
+    await page.getByRole("button", { name: "Validate Bundle" }).click();
+    await expect(page.getByRole("region", { name: "Bundle validation result" }))
+      .toContainText("Bundle diagnostic: inspect step 1");
+    expect(bundleCalls).toEqual([{
+      files: scripts, dialect: "checker_legacy", selected_flow: "[TEST FLOW:Production]",
+    }]);
+    await page.keyboard.press("Escape");
+    await expect(bundle).toBeHidden();
     await tabs.getByRole("button", { name: "Elicitation", exact: true }).click();
     await expect(page.getByText("No elicitation requests")).toBeVisible();
     await tabs.getByRole("button", { name: "Notifications", exact: true }).click();
@@ -597,7 +635,7 @@ test("the published interface connects to an MCP server and uses its tools, prom
     await page.keyboard.press("ArrowRight");
     await expect(rpcResize).toHaveAttribute("aria-valuenow", String(rpcWidthBefore + 104));
     await rpcPanel.getByRole("tab", { name: "Network", exact: true }).click();
-    const toolRequest = rpcPanel.getByTestId("network-entry").filter({ hasText: "tools/call" }).last();
+    const toolRequest = rpcPanel.getByTestId("network-entry").filter({ hasText: "tools/call" }).nth(-2);
     await expect(toolRequest).toContainText("200");
     await toolRequest.getByRole("button").first().click();
     await expect(toolRequest.getByTestId("network-entry-details")).toContainText("Hello, Ada!");
