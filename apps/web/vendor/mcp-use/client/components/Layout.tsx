@@ -1002,6 +1002,7 @@ export function Layout({ children }: LayoutProps) {
                 <LayoutContent
                   selectedServer={displayServerWithStableMetadata}
                   activeTab={activeTab}
+                  onTabChange={handleTabChange}
                   toolsSearchRef={toolsSearchRef}
                   promptsSearchRef={promptsSearchRef}
                   resourcesSearchRef={resourcesSearchRef}

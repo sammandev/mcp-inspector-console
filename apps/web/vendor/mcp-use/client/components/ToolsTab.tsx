@@ -40,6 +40,7 @@ import { useSavedRequests } from "@/client/hooks/useSavedRequests";
 import { useToolExecution } from "./tools/useToolExecution";
 import { useToolsTabNavigation } from "./tools/useToolsTabNavigation";
 import { ToolConformancePanel } from "../../../../src/features/OfficialPanels.js";
+import { bundleToolName } from "../../../../src/features/ChatBundleValidator.js";
 import { ToolLoadTestPanel } from "../../../../src/features/ToolLoadTestPanel.js";
 import { validateToolOutput } from "../../../../src/features/analysis.js";
 import { cn } from "@/client/lib/utils";
@@ -71,6 +72,8 @@ interface ToolsTabProps {
   authenticate?: () => Promise<void>;
   isAuthenticating?: boolean;
   refreshTools?: () => Promise<void>;
+  bundleWorkspace?: React.ReactNode;
+  bundleOpenRequest?: number;
 }
 
 /**
@@ -96,6 +99,8 @@ export function ToolsTab({
   authenticate,
   isAuthenticating,
   refreshTools,
+  bundleWorkspace,
+  bundleOpenRequest = 0,
 }: ToolsTabProps & { ref?: React.RefObject<ToolsTabRef | null> }) {
   // State
   const [selectedTool, setSelectedTool] = useState<Tool | null>(null);
@@ -574,6 +579,19 @@ export function ToolsTab({
     setSelectedToolName,
   });
 
+  const handledBundleRequest = useRef(0);
+  useEffect(() => {
+    if (handledBundleRequest.current === bundleOpenRequest) return;
+    const tool = tools.find((item) => item.name === bundleToolName);
+    if (!tool) return;
+    handledBundleRequest.current = bundleOpenRequest;
+    setActiveTab("tools");
+    handleToolSelect(tool);
+    setMobileView("detail");
+  }, [bundleOpenRequest, handleToolSelect, setMobileView, tools]);
+
+  const bundleSelected = selectedTool?.name === bundleToolName && !!bundleWorkspace;
+
   const editToolRun = useCallback((run: ToolResult) => {
     const tool = tools.find((item) => item.name === run.toolName);
     if (!tool) {
@@ -732,7 +750,7 @@ export function ToolsTab({
               >
                 Tools
               </button>
-              {mobileView === "detail" && (
+              {mobileView === "detail" && !bundleSelected && (
                 <>
                   <span className="mx-2 text-muted-foreground">/</span>
                   <button
@@ -834,7 +852,7 @@ export function ToolsTab({
                 transition={{ type: "spring", stiffness: 300, damping: 30 }}
                 className="absolute inset-0 bg-background z-10"
               >
-                <ToolExecutionPanel
+                {bundleSelected ? bundleWorkspace : <ToolExecutionPanel
                   selectedTool={selectedTool}
                   toolArgs={toolArgs}
                   payloadToSend={payloadToSend}
@@ -849,7 +867,7 @@ export function ToolsTab({
                   setFields={setFields}
                   sendEmptyFields={sendEmptyFields}
                   onToggleEmpty={handleToggleEmpty}
-                >{conformancePanel}</ToolExecutionPanel>
+                >{conformancePanel}</ToolExecutionPanel>}
               </motion.div>
             )}
 
@@ -1027,7 +1045,7 @@ export function ToolsTab({
       <ResizableHandle withHandle />
 
       <ResizablePanel defaultSize="67%">
-        <ResizablePanelGroup
+        {bundleSelected ? bundleWorkspace : <ResizablePanelGroup
           orientation="vertical"
           elementRef={verticalGroupElRef}
           onLayoutChanged={handleVerticalLayoutChanged}
@@ -1088,7 +1106,7 @@ export function ToolsTab({
               />)}
             </div>
           </ResizablePanel>
-        </ResizablePanelGroup>
+        </ResizablePanelGroup>}
       </ResizablePanel>
 
       <SaveRequestDialog

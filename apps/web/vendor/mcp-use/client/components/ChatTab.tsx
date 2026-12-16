@@ -48,7 +48,6 @@ import { useOptionalAccount } from "../../../../src/accounts/AccountProvider.js"
 import { accountResourceId } from "../../../../src/accounts/api.js";
 import { AccountChatStorageProvider } from "../../../../src/accounts/storage.js";
 import { ModelPicker } from "../../../../src/accounts/ModelPicker.js";
-import { useChatBundleValidation } from "../../../../src/features/ChatBundleValidator.js";
 import { providerLabel } from "../../../../src/accounts/useAccountConfig.js";
 import type { SavedConfigurations } from "./chat/ConfigurationDialog";
 import { ConfigureEmptyState } from "./chat/ConfigureEmptyState";
@@ -102,6 +101,7 @@ export interface ChatBridgeAdapter {
 export interface ChatTabProps {
   connection: MCPConnection;
   isConnected: boolean;
+  scriptAttachments?: Pick<React.ComponentProps<typeof ChatInputArea>, "onScriptFiles" | "scriptPickerDisabled" | "bundleControls">;
   useClientSide?: boolean;
   /** Enable global keyboard shortcuts (Cmd+O for new chat). Default: true.
    *  Set to false when embedding to avoid conflicts with host app shortcuts. */
@@ -199,6 +199,7 @@ const PROMPT_ARROW_KEYS = ["ArrowDown", "ArrowUp", "Escape", "Enter"];
 export function ChatTab({
   connection,
   isConnected,
+  scriptAttachments,
   useClientSide = true,
   enableKeyboardShortcuts = true,
   prompts,
@@ -241,16 +242,6 @@ export function ChatTab({
   lockManagedMode = false,
 }: ChatTabProps) {
   const isMcpWidgetFullscreen = useMcpWidgetFullscreen();
-  const hasBundleValidator = connection.tools?.some((tool) => tool.name === "validate_ini_bundle");
-  const bundleValidation = useChatBundleValidation({
-    connected: isConnected && !!hasBundleValidator,
-    validate: (args) => connection.callTool("validate_ini_bundle", args),
-  });
-  const bundleComposerProps = hasBundleValidator ? {
-    onScriptFiles: bundleValidation.addScripts,
-    scriptPickerDisabled: !isConnected || bundleValidation.busy,
-    bundleControls: bundleValidation.controls,
-  } : {};
   const { isEmbedded } = useInspector();
   const account = useOptionalAccount();
   const localSystemPromptProvider = useLocalSystemPrompt(accountResourceId(account?.session?.id, serverId));
@@ -1588,7 +1579,7 @@ export function ChatTab({
         </div>
 
         <ChatLandingForm
-          {...bundleComposerProps}
+          {...scriptAttachments}
           serverDisplayName={getServerDisplayName(connection)}
           composerNotice={
             <>
@@ -1749,13 +1740,13 @@ export function ChatTab({
         )}
       </div>
 
-      {(llmConfig || hasBundleValidator) && (
+      {(llmConfig || scriptAttachments) && (
         <div className="relative shrink-0" data-chat-composer>
           <FullscreenChatOverlay messages={messages} isLoading={isLoading} />
           {toolLimitWarningNode}
           {managedChatNoticeNode}
           <ChatInputArea
-            {...bundleComposerProps}
+            {...scriptAttachments}
             variant={isMcpWidgetFullscreen ? "fullscreen" : "default"}
             inputValue={inputValue}
             isConnected={

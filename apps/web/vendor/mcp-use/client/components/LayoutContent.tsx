@@ -1,6 +1,7 @@
 // Modified for the combined Inspector: share the existing connection with additional workflows.
 import { AuthTab, ClientTab, DiagnosticsTab, ProtocolTab } from "@combined/features";
 import type { McpServer } from "@mcp-use/client/react";
+import { bundleToolName, useBundleValidation } from "../../../../src/features/ChatBundleValidator.js";
 import {
   useCallback,
   useEffect,
@@ -66,6 +67,7 @@ function normalizeTab(tab: string): TabType {
 interface LayoutContentProps {
   selectedServer: McpServer | undefined;
   activeTab: string;
+  onTabChange: (tab: TabType) => void;
   toolsSearchRef: RefObject<{
     focusSearch: () => void;
     blurSearch: () => void;
@@ -82,9 +84,14 @@ interface LayoutContentProps {
   children: ReactNode;
 }
 
-export function LayoutContent({
+export function LayoutContent(props: LayoutContentProps) {
+  return <ConnectionLayoutContent key={props.selectedServer?.id} {...props} />;
+}
+
+function ConnectionLayoutContent({
   selectedServer,
   activeTab,
+  onTabChange,
   toolsSearchRef,
   promptsSearchRef,
   resourcesSearchRef,
@@ -92,6 +99,16 @@ export function LayoutContent({
   children,
 }: LayoutContentProps) {
   const { embeddedConfig } = useInspector();
+  const [bundleOpenRequest, setBundleOpenRequest] = useState(0);
+  const hasBundleTool = selectedServer?.tools?.some((tool) => tool.name === bundleToolName);
+  const bundle = useBundleValidation({
+    connected: !!hasBundleTool && selectedServer?.state === "ready",
+    validate: (args) => selectedServer!.callTool(bundleToolName, args),
+    openInTools: () => {
+      setBundleOpenRequest((request) => request + 1);
+      onTabChange("tools");
+    },
+  });
   const initialTab = normalizeTab(activeTab);
   const [mountedTabs, setMountedTabs] = useState<Set<TabType>>(
     () => new Set([initialTab])
@@ -256,6 +273,8 @@ export function LayoutContent({
             authenticate={authenticateSelectedServer}
             isAuthenticating={selectedServer.state === "authenticating"}
             refreshTools={selectedServer.refreshTools}
+            bundleWorkspace={hasBundleTool ? bundle.workspace : undefined}
+            bundleOpenRequest={bundleOpenRequest}
           />
         </div>
       )}
@@ -329,6 +348,11 @@ export function LayoutContent({
           <ChatTab
             key={`chat-${selectedServer.id}`}
             connection={selectedServer}
+            scriptAttachments={hasBundleTool && isTabVisible("tools") ? {
+              onScriptFiles: bundle.addScripts,
+              scriptPickerDisabled: selectedServer.state !== "ready" || bundle.busy,
+              bundleControls: bundle.chatControls,
+            } : undefined}
             isConnected={
               embeddedConfig.forceConnected || selectedServer.state === "ready"
             }

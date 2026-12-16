@@ -503,13 +503,27 @@ test("the published interface connects to an MCP server and uses its tools, prom
       })),
     );
     await page.getByRole("button", { name: "Remove unused.ini" }).click();
+    await expect(page.getByText("support.txt", { exact: true })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Test Flow", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Validate Bundle" })).toHaveCount(0);
+    await expect(page.getByTestId("chat-send-button")).toBeDisabled();
+    await page.getByRole("button", { name: "Open in Tools" }).click();
     const flowPicker = page.getByRole("combobox", { name: "Test Flow", exact: true });
+    await expect(page.getByRole("heading", { name: "Validate INI Bundle", exact: true })).toBeVisible();
     await expect(flowPicker.locator("option")).toHaveText([
       "Select a test flow", flow, "[TEST FLOW:Production]", "[TEST FLOW:Support] (outside MAIN_FLOW.ini)",
     ]);
     await expect(flowPicker.locator('option[value="[TEST FLOW:Support]"]')).toBeDisabled();
     await expect(page.getByRole("button", { name: "Validate Bundle" })).toBeDisabled();
-    await expect(page.getByTestId("chat-send-button")).toBeDisabled();
+    const toolsChooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Add scripts" }).click();
+    await (await toolsChooser).setFiles({
+      name: "direct.txt", mimeType: "text/plain", buffer: Buffer.from("[TEST FLOW:Direct]\n"),
+    });
+    await expect(flowPicker.locator('option[value="[TEST FLOW:Direct]"]')).toBeDisabled();
+    await page.getByRole("button", { name: "Remove direct.txt" }).click();
+    const desktopViewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 640 });
     await flowPicker.selectOption(flow);
     expect(bundleCalls).toEqual([]);
     await page.getByRole("button", { name: "Validate Bundle" }).click();
@@ -520,9 +534,17 @@ test("the published interface connects to an MCP server and uses its tools, prom
     await expect(report).toContainText("Inspect step 2");
     await report.getByRole("combobox", { name: "File", exact: true }).selectOption("MAIN_FLOW.ini");
     await expect(report.getByRole("button", { name: "Download JSON" })).toBeVisible();
+    const validator = page.getByRole("region", { name: "INI bundle validator", exact: true });
+    await expect.poll(() => validator.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await page.setViewportSize(desktopViewport);
     expect(bundleCalls).toEqual([{
-      files: scripts, dialect: "hh5k", selected_flow: flow,
+      files: scripts, dialect: "standard", selected_flow: flow,
     }]);
+    await tabs.getByRole("button", { name: "Chat", exact: true }).click();
+    await expect(report).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Configure Your LLM Provider" })).toBeVisible();
+    await tabs.getByRole("button", { name: "Tools", exact: true }).click();
+    await expect(report).toBeVisible();
     await tabs.getByRole("button", { name: "Elicitation", exact: true }).click();
     await expect(page.getByText("No elicitation requests")).toBeVisible();
     await tabs.getByRole("button", { name: "Notifications", exact: true }).click();

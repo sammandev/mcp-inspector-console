@@ -1,11 +1,12 @@
-import { useState } from "react";
-import { FileCheck, FileText, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { ArrowRight, FileCheck, FileText, Paperclip, X } from "lucide-react";
 import { Button } from "@/client/components/ui/button";
 import { downloadJSON } from "@/client/utils/jsonUtils";
 
 const maxBundleBytes = 1_048_576;
 const mainFlowName = "main_flow.ini";
 const fieldClass = "min-w-0 w-full rounded-md border bg-background px-2 py-1.5 text-sm";
+export const bundleToolName = "validate_ini_bundle";
 
 type ScriptFile = { name: string; text: string; size: number };
 type BundleArguments = {
@@ -31,16 +32,19 @@ function getTestFlows(files: ScriptFile[]) {
   return [...flows.values()];
 }
 
-export function useChatBundleValidation({ connected, validate }: {
+export function useBundleValidation({ connected, validate, openInTools }: {
   connected: boolean;
   validate: (args: BundleArguments) => Promise<unknown>;
+  openInTools: () => void;
 }) {
+  const picker = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<ScriptFile[]>([]);
-  const [dialect, setDialect] = useState("hh5k");
+  const [dialect, setDialect] = useState("standard");
   const [flow, setFlow] = useState("");
   const [pending, setPending] = useState(false);
   const [reading, setReading] = useState(false);
-  const [error, setError] = useState("");
+  const [attachmentError, setAttachmentError] = useState("");
+  const [validationError, setValidationError] = useState("");
   const [result, setResult] = useState<unknown>();
   const flows = getTestFlows(files);
   const selectedFlow = flows.some((option) => option.inMain && option.header === flow) ? flow : "";
@@ -49,12 +53,16 @@ export function useChatBundleValidation({ connected, validate }: {
   const canValidate = connected && !busy && hasMainFile && !!selectedFlow;
 
   async function addScripts(selected: File[]) {
-    if (!connected || busy) return;
-    setError("");
+    if (!connected || busy || !selected.length) return;
+    if (selected.some((file) => !/\.(ini|txt)$/i.test(file.name))) {
+      setAttachmentError("Choose .ini or .txt scripts.");
+      return;
+    }
+    setAttachmentError("");
     const next = new Map<string, ScriptFile | File>(files.map((file) => [file.name.toLowerCase(), file]));
     for (const file of selected) next.set(file.name.toLowerCase(), file);
     if (next.size > 16 || [...next.values()].reduce((total, file) => total + file.size, 0) > maxBundleBytes) {
-      setError("Choose up to 16 scripts totaling no more than 1 MiB.");
+      setAttachmentError("Choose up to 16 scripts totaling no more than 1 MiB.");
       return;
     }
     setReading(true);
@@ -70,9 +78,10 @@ export function useChatBundleValidation({ connected, validate }: {
       }));
       setFiles(decoded);
       if (!getTestFlows(decoded).some((option) => option.inMain && option.header === flow)) setFlow("");
+      setValidationError("");
       setResult(undefined);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not read script files.");
+      setAttachmentError(cause instanceof Error ? cause.message : "Could not read script files.");
     } finally {
       setReading(false);
     }
@@ -81,7 +90,8 @@ export function useChatBundleValidation({ connected, validate }: {
   async function submit() {
     if (!canValidate) return;
     setPending(true);
-    setError("");
+    setAttachmentError("");
+    setValidationError("");
     setResult(undefined);
     try {
       setResult(await validate({
@@ -90,76 +100,109 @@ export function useChatBundleValidation({ connected, validate }: {
         selected_flow: selectedFlow,
       }) ?? null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Bundle validation failed.");
+      setValidationError(cause instanceof Error ? cause.message : "Bundle validation failed.");
     } finally {
       setPending(false);
     }
   }
 
+  const fileList = files.length > 0 && (
+    <ul aria-label="Selected test scripts" className="flex min-w-0 flex-wrap gap-1.5">
+      {files.map((file) => (
+        <li key={file.name} className="flex min-w-0 max-w-full items-center gap-1.5 rounded-md border pl-2">
+          <FileText className="size-4 shrink-0 text-muted-foreground" />
+          <span className="truncate" title={file.name}>{file.name}</span>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${file.name}`} title={`Remove ${file.name}`} disabled={busy} onClick={() => {
+            const remaining = files.filter((selected) => selected !== file);
+            setFiles(remaining);
+            if (!getTestFlows(remaining).some((option) => option.inMain && option.header === flow)) setFlow("");
+            setAttachmentError("");
+            setValidationError("");
+            setResult(undefined);
+          }}><X /></Button>
+        </li>
+      ))}
+    </ul>
+  );
+  const status = <>
+    {reading && <p role="status">Reading scripts...</p>}
+    {attachmentError && <p role="alert" className="break-words text-destructive">{attachmentError}</p>}
+  </>;
+
   return {
     addScripts,
     busy,
-    controls: files.length || error || busy ? (
-      <section aria-label="Test script attachments" className="mb-2 grid max-h-[50dvh] min-w-0 gap-2 overflow-y-auto rounded-lg border bg-background p-3 text-sm">
-        {files.length > 0 && (
-          <ul aria-label="Selected test scripts" className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
-            {files.map((file) => (
-              <li key={file.name} className="flex min-w-0 max-w-full items-center gap-1.5 rounded-md border pl-2">
-                <FileText className="size-4 shrink-0 text-muted-foreground" />
-                <span className="truncate" title={file.name}>{file.name}</span>
-                <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${file.name}`} title={`Remove ${file.name}`} disabled={busy} onClick={() => {
-                  const remaining = files.filter((selected) => selected !== file);
-                  setFiles(remaining);
-                  if (!getTestFlows(remaining).some((option) => option.inMain && option.header === flow)) setFlow("");
-                  setError("");
-                  setResult(undefined);
-                }}><X /></Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {files.length > 0 && (
-          <>
-            <div className="flex flex-wrap items-end gap-2">
-              <label className="grid min-w-0 flex-1 basis-52 gap-1">
-                Test Flow
-                <select className={fieldClass} value={selectedFlow} disabled={busy || !flows.length} onChange={(event) => { setFlow(event.target.value); setError(""); setResult(undefined); }}>
-                  <option value="" disabled>{flows.length ? "Select a test flow" : "No TEST FLOW headers found"}</option>
-                  {flows.map(({ header, inMain }) => (
-                    <option key={header} value={header} disabled={!inMain}>{header}{!inMain && " (outside MAIN_FLOW.ini)"}</option>
-                  ))}
-                </select>
-              </label>
-              <Button type="button" disabled={!canValidate} onClick={() => void submit()}>
-                <FileCheck /> {pending ? "Validating..." : "Validate Bundle"}
-              </Button>
-            </div>
-            {!hasMainFile && <p className="text-muted-foreground">MAIN_FLOW.ini is required.</p>}
-            <details>
-              <summary className="w-fit cursor-pointer text-muted-foreground">Advanced</summary>
-              <label className="mt-2 grid max-w-xs gap-1">
-                Script format
-                <select className={fieldClass} value={dialect} disabled={busy} onChange={(event) => { setDialect(event.target.value); setResult(undefined); }}>
-                  <option value="hh5k">Standard parser</option>
-                  <option value="checker_legacy">Legacy checker compatibility</option>
-                </select>
-              </label>
-            </details>
-          </>
-        )}
-        {reading && <p role="status">Reading scripts...</p>}
-        {error && <p role="alert" className="break-words text-destructive">{error}</p>}
-        {result !== undefined && (
-          <section aria-label="Bundle validation result" aria-live="polite" className="grid min-w-0 gap-2 border-t pt-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-medium">Bundle validation result</h3>
-              <Button type="button" variant="outline" size="sm" onClick={() => downloadJSON(result, "bundle-validation.json")}>Download JSON</Button>
-            </div>
-            <BundleReport result={result} />
-          </section>
-        )}
+    chatControls: files.length || attachmentError || reading ? (
+      <section aria-label="Test script attachments" className="mb-2 min-w-0 rounded-lg border bg-background p-2 text-sm">
+        <div className="flex flex-wrap items-start gap-2">
+          <div className="max-h-16 min-w-0 flex-1 basis-40 overflow-y-auto">{fileList}</div>
+          {files.length > 0 && (
+            <Button type="button" variant="outline" size="sm" disabled={reading} onClick={openInTools}>
+              Open in Tools <ArrowRight />
+            </Button>
+          )}
+        </div>
+        {status}
       </section>
     ) : null,
+    workspace: (
+      <section aria-label="INI bundle validator" className="h-full overflow-auto">
+        <div className="mx-auto grid w-full max-w-5xl min-w-0 content-start gap-4 p-4 text-sm sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold">Validate INI Bundle</h2>
+            <input ref={picker} type="file" accept=".ini,.txt" multiple hidden aria-label="Upload test scripts" onChange={(event) => {
+              void addScripts(Array.from(event.currentTarget.files ?? []));
+              event.currentTarget.value = "";
+            }} />
+            <Button type="button" size="sm" variant="outline" disabled={!connected || busy} onClick={() => picker.current?.click()}>
+              <Paperclip /> Add scripts
+            </Button>
+          </div>
+          {fileList}
+          {files.length > 0 && (
+            <>
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="grid min-w-0 flex-1 basis-52 gap-1">
+                  Test Flow
+                  <select className={fieldClass} value={selectedFlow} disabled={busy || !flows.length} onChange={(event) => { setFlow(event.target.value); setValidationError(""); setResult(undefined); }}>
+                    <option value="" disabled>{flows.length ? "Select a test flow" : "No TEST FLOW headers found"}</option>
+                    {flows.map(({ header, inMain }) => (
+                      <option key={header} value={header} disabled={!inMain}>{header}{!inMain && " (outside MAIN_FLOW.ini)"}</option>
+                    ))}
+                  </select>
+                </label>
+                <Button type="button" disabled={!canValidate} onClick={() => void submit()}>
+                  <FileCheck /> {pending ? "Validating..." : "Validate Bundle"}
+                </Button>
+              </div>
+              {!hasMainFile && <p className="text-muted-foreground">MAIN_FLOW.ini is required.</p>}
+              <details>
+                <summary className="w-fit cursor-pointer text-muted-foreground">Advanced</summary>
+                <label className="mt-2 grid max-w-xs gap-1">
+                  Script format
+                  <select className={fieldClass} value={dialect} disabled={busy} onChange={(event) => { setDialect(event.target.value); setValidationError(""); setResult(undefined); }}>
+                    <option value="standard">Standard parser</option>
+                    <option value="checker_legacy">Legacy checker compatibility</option>
+                  </select>
+                </label>
+              </details>
+            </>
+          )}
+          {!files.length && !reading && <p className="text-muted-foreground">No scripts attached. MAIN_FLOW.ini is required.</p>}
+          {status}
+          {validationError && <p role="alert" className="break-words text-destructive">{validationError}</p>}
+          {result !== undefined && (
+            <section aria-label="Bundle validation result" aria-live="polite" className="grid min-w-0 gap-2 border-t pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-medium">Bundle validation result</h3>
+                <Button type="button" variant="outline" size="sm" onClick={() => downloadJSON(result, "bundle-validation.json")}>Download JSON</Button>
+              </div>
+              <BundleReport result={result} />
+            </section>
+          )}
+        </div>
+      </section>
+    ),
   };
 }
 
@@ -183,8 +226,8 @@ function isDiagnostic(value: unknown): value is Diagnostic {
 function BundleReport({ result }: { result: unknown }) {
   const envelope = object(result);
   const blocks = Array.isArray(envelope?.content) ? envelope.content : [];
-  const text = blocks.map((block) => object(block)?.text).filter((value): value is string => typeof value === "string").join("\n");
   let report = object(envelope?.structuredContent) ?? envelope;
+  const text = Array.isArray(report?.diagnostics) ? "" : blocks.map((block) => object(block)?.text).filter((value): value is string => typeof value === "string").join("\n");
   if (!Array.isArray(report?.diagnostics) && text) {
     try { report = object(JSON.parse(text)) ?? report; } catch { /* Plain-text tool result. */ }
   }
@@ -232,7 +275,7 @@ function DiagnosticReport({ report, diagnostics }: { report: Record<string, unkn
           <ReportFilter label="File" value={file} options={files} onChange={setFile} />
         </div>
       )}
-      <div className="grid max-h-36 gap-1 overflow-auto">
+      <div className="grid min-w-0 gap-1">
         {[...groups.values()].map((items) => (
           <details key={`${items[0].severity}:${items[0].code}`} className="min-w-0 rounded-md border px-2 py-1">
             <summary className="cursor-pointer break-all"><span>{items[0].code}</span> ({items.length} · {items[0].severity})</summary>
