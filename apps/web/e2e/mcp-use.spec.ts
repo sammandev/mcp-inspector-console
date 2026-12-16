@@ -381,7 +381,19 @@ test("the published interface connects to an MCP server and uses its tools, prom
       response.end(JSON.stringify({
         jsonrpc: "2.0",
         id: message.id,
-        result: { content: [{ type: "text", text: "Bundle diagnostic: inspect step 1" }] },
+        result: {
+          content: [{ type: "text", text: "Raw bundle response" }],
+          structuredContent: {
+            status: "invalid",
+            layers: { structure: "invalid" },
+            diagnostics: [1, 2].map((line) => ({
+              code: "STEP_MISSING", severity: "error", layer: "structure",
+              message: `Inspect step ${line}`, file: "MAIN_FLOW.ini", line, evidence: `step=${line}`,
+            })),
+            runtime_verification: "unchecked",
+            hardware_verification: "unchecked",
+          },
+        },
       }));
       return;
     }
@@ -478,29 +490,39 @@ test("the published interface connects to an MCP server and uses its tools, prom
     await expect(page.getByTestId("server-info-diagnostics")).toContainText("ready");
     await tabs.getByRole("button", { name: "Chat", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Configure Your LLM Provider" })).toBeVisible();
-    await page.getByRole("button", { name: "Test Script Bundle" }).click();
-    const bundle = page.getByRole("dialog", { name: "Test Script Bundle" });
+    const flow = "[TEST FLOW:WIFI_25G_EU_DBG#SKU:Tele2]";
     const scripts = [
-      { name: "MAIN_FLOW.ini", text: "[TEST FLOW:Production]\r\nstep=Main\r\n" },
-      { name: "support.txt", text: "[Main]\n; extra step\n" },
+      { name: "MAIN_FLOW.ini", text: `${flow}\r\n[TEST FLOW:Production]\r\n[INIT FLOW:Setup]\r\nstep=Main\r\n` },
+      { name: "support.txt", text: "[TEST FLOW:Support]\n[Main]\n" },
     ];
-    await bundle.getByLabel("Upload test scripts").setInputFiles(
-      [...scripts, { name: "unused.ini", text: "unused" }].map(({ name, text }) => ({
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Attach files" }).click();
+    await (await chooser).setFiles(
+      [...scripts, { name: "unused.ini", text: "[TEST FLOW:Unused]\n" }].map(({ name, text }) => ({
         name, mimeType: "text/plain", buffer: Buffer.from(text),
       })),
     );
-    await bundle.getByRole("button", { name: "Remove unused.ini" }).click();
-    await bundle.getByLabel("Bundle dialect").selectOption("checker_legacy");
-    await bundle.getByLabel("Test flow", { exact: true }).fill("[TEST FLOW:Production]");
+    await page.getByRole("button", { name: "Remove unused.ini" }).click();
+    const flowPicker = page.getByRole("combobox", { name: "Test Flow", exact: true });
+    await expect(flowPicker.locator("option")).toHaveText([
+      "Select a test flow", flow, "[TEST FLOW:Production]", "[TEST FLOW:Support] (outside MAIN_FLOW.ini)",
+    ]);
+    await expect(flowPicker.locator('option[value="[TEST FLOW:Support]"]')).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Validate Bundle" })).toBeDisabled();
+    await expect(page.getByTestId("chat-send-button")).toBeDisabled();
+    await flowPicker.selectOption(flow);
     expect(bundleCalls).toEqual([]);
     await page.getByRole("button", { name: "Validate Bundle" }).click();
-    await expect(page.getByRole("region", { name: "Bundle validation result" }))
-      .toContainText("Bundle diagnostic: inspect step 1");
+    const report = page.getByRole("region", { name: "Bundle validation result" });
+    await expect(report).toContainText("2 errors");
+    await report.getByText("STEP_MISSING", { exact: true }).click();
+    await expect(report).toContainText("MAIN_FLOW.ini:2");
+    await expect(report).toContainText("Inspect step 2");
+    await report.getByRole("combobox", { name: "File", exact: true }).selectOption("MAIN_FLOW.ini");
+    await expect(report.getByRole("button", { name: "Download JSON" })).toBeVisible();
     expect(bundleCalls).toEqual([{
-      files: scripts, dialect: "checker_legacy", selected_flow: "[TEST FLOW:Production]",
+      files: scripts, dialect: "hh5k", selected_flow: flow,
     }]);
-    await page.keyboard.press("Escape");
-    await expect(bundle).toBeHidden();
     await tabs.getByRole("button", { name: "Elicitation", exact: true }).click();
     await expect(page.getByText("No elicitation requests")).toBeVisible();
     await tabs.getByRole("button", { name: "Notifications", exact: true }).click();

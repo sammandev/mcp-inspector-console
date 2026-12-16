@@ -1,3 +1,4 @@
+// Modified for the combined Inspector: route validation scripts separately from images.
 import { Button } from "@/client/components/ui/button";
 import { Textarea } from "@/client/components/ui/textarea";
 import { cn } from "@/client/lib/utils";
@@ -30,6 +31,8 @@ interface ChatInputProps {
   onClick: () => void;
   onAttachmentAdd: (file: File) => void;
   onAttachmentRemove: (index: number) => void;
+  onScriptFiles?: (files: File[]) => void;
+  scriptPickerDisabled?: boolean;
   /** Optional slot rendered inline with attach / tool controls. */
   inlineControls?: ReactNode;
   /** Optional slot on the bottom-right (e.g. model selector, submit). */
@@ -56,20 +59,25 @@ export function ChatInput({
   onClick,
   onAttachmentAdd,
   onAttachmentRemove,
+  onScriptFiles,
+  scriptPickerDisabled,
   inlineControls,
   trailingControls,
 }: ChatInputProps) {
   const shape = useShape();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isFullscreen = variant === "fullscreen";
+  const canAttachImages = isConnected && !isLoading;
+  const canAttachScripts = !!onScriptFiles && !scriptPickerDisabled;
+  const attachLabel = onScriptFiles ? "Attach files" : "Attach images";
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (files && files.length > 0) {
-      for (let i = 0; i < files.length; i++) {
-        onAttachmentAdd(files[i]);
-      }
+    const scripts: File[] = [];
+    for (const file of Array.from(e.currentTarget.files ?? [])) {
+      if (onScriptFiles && /\.(ini|txt)$/i.test(file.name)) scripts.push(file);
+      else if (canAttachImages) onAttachmentAdd(file);
     }
+    if (canAttachScripts && scripts.length) onScriptFiles?.(scripts);
     // Reset input so the same file can be selected again
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
@@ -126,7 +134,7 @@ export function ChatInput({
         onKeyDown={onKeyDown}
         onKeyUp={onKeyUp}
         onClick={onClick}
-        placeholder={isConnected ? placeholder : "Server not connected"}
+        placeholder={isConnected || onScriptFiles ? placeholder : "Server not connected"}
         className={cn(
           isFullscreen
             ? "field-sizing-fixed h-11 min-h-11 max-h-11 resize-none overflow-hidden py-2.5 pl-4 pr-12"
@@ -146,11 +154,11 @@ export function ChatInput({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
+        accept={onScriptFiles ? `${canAttachImages ? "image/*," : ""}.ini,.txt` : "image/*"}
         multiple
         onChange={handleFileSelect}
         className="hidden"
-        aria-label="Upload images"
+        aria-label={onScriptFiles ? "Upload attachments" : "Upload images"}
       />
 
       {isFullscreen ? (
@@ -168,9 +176,10 @@ export function ChatInput({
                 variant="ghost"
                 size="sm"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={!isConnected || isLoading}
+                disabled={!canAttachImages && !canAttachScripts}
                 className="h-auto w-auto aspect-square rounded-full p-2 text-muted-foreground hover:text-foreground"
-                title="Attach images"
+                title={attachLabel}
+                aria-label={attachLabel}
                 type="button"
                 data-testid="chat-attach-button"
               >

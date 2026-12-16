@@ -48,7 +48,7 @@ import { useOptionalAccount } from "../../../../src/accounts/AccountProvider.js"
 import { accountResourceId } from "../../../../src/accounts/api.js";
 import { AccountChatStorageProvider } from "../../../../src/accounts/storage.js";
 import { ModelPicker } from "../../../../src/accounts/ModelPicker.js";
-import { ChatBundleValidator } from "../../../../src/features/ChatBundleValidator.js";
+import { useChatBundleValidation } from "../../../../src/features/ChatBundleValidator.js";
 import { providerLabel } from "../../../../src/accounts/useAccountConfig.js";
 import type { SavedConfigurations } from "./chat/ConfigurationDialog";
 import { ConfigureEmptyState } from "./chat/ConfigureEmptyState";
@@ -241,6 +241,16 @@ export function ChatTab({
   lockManagedMode = false,
 }: ChatTabProps) {
   const isMcpWidgetFullscreen = useMcpWidgetFullscreen();
+  const hasBundleValidator = connection.tools?.some((tool) => tool.name === "validate_ini_bundle");
+  const bundleValidation = useChatBundleValidation({
+    connected: isConnected && !!hasBundleValidator,
+    validate: (args) => connection.callTool("validate_ini_bundle", args),
+  });
+  const bundleComposerProps = hasBundleValidator ? {
+    onScriptFiles: bundleValidation.addScripts,
+    scriptPickerDisabled: !isConnected || bundleValidation.busy,
+    bundleControls: bundleValidation.controls,
+  } : {};
   const { isEmbedded } = useInspector();
   const account = useOptionalAccount();
   const localSystemPromptProvider = useLocalSystemPrompt(accountResourceId(account?.session?.id, serverId));
@@ -1166,13 +1176,6 @@ export function ChatTab({
         meshAnimationPaused={configDialogOpen}
         onShaderFadeComplete={() => setShaderPhase("hidden")}
       >
-        {connection.tools?.some((tool) => tool.name === "validate_ini_bundle") && (
-          <ChatBundleValidator
-            key={connection.id}
-            connected={isConnected}
-            validate={(args) => connection.callTool("validate_ini_bundle", args)}
-          />
-        )}
         {content}
       </MeshTabBackground>
     );
@@ -1585,6 +1588,7 @@ export function ChatTab({
         </div>
 
         <ChatLandingForm
+          {...bundleComposerProps}
           serverDisplayName={getServerDisplayName(connection)}
           composerNotice={
             <>
@@ -1745,16 +1749,17 @@ export function ChatTab({
         )}
       </div>
 
-      {llmConfig && (
+      {(llmConfig || hasBundleValidator) && (
         <div className="relative shrink-0" data-chat-composer>
           <FullscreenChatOverlay messages={messages} isLoading={isLoading} />
           {toolLimitWarningNode}
           {managedChatNoticeNode}
           <ChatInputArea
+            {...bundleComposerProps}
             variant={isMcpWidgetFullscreen ? "fullscreen" : "default"}
             inputValue={inputValue}
             isConnected={
-              isConnected && !managedChatNotice && !mcpServerAuthRequired
+              Boolean(llmConfig) && isConnected && !managedChatNotice && !mcpServerAuthRequired
             }
             isLoading={isLoading}
             textareaRef={textareaRef}

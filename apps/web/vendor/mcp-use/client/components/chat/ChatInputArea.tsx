@@ -53,6 +53,9 @@ interface ChatInputAreaProps {
   onDeletePromptResult: (index: number) => void;
   onAttachmentAdd: (file: File) => void;
   onAttachmentRemove: (index: number) => void;
+  onScriptFiles?: (files: File[]) => void;
+  scriptPickerDisabled?: boolean;
+  bundleControls?: React.ReactNode;
   /** When true, hides the model badge in the input toolbar. */
   hideModelBadge?: boolean;
   /**
@@ -113,6 +116,9 @@ export function ChatInputArea({
   onDeletePromptResult,
   onAttachmentAdd,
   onAttachmentRemove,
+  onScriptFiles,
+  scriptPickerDisabled,
+  bundleControls,
   hideModelBadge,
   freeTierInfo,
   managedCloudInfo,
@@ -229,6 +235,7 @@ export function ChatInputArea({
           </>
         )}
 
+        {!isFullscreen && bundleControls}
         <ChatInput
           variant={variant}
           inputValue={inputValue}
@@ -237,7 +244,7 @@ export function ChatInputArea({
           textareaRef={textareaRef}
           attachments={attachments}
           contextRows={contextRows}
-          placeholder="Ask a question or request an action..."
+          placeholder={llmConfig ? "Ask a question or request an action..." : "Configure Chat to send messages"}
           className={cn(
             "bg-white/80 dark:text-white dark:bg-black backdrop-blur-sm border-gray-200 dark:border-zinc-800",
             !isFullscreen && contextRows === 1 && "pt-16",
@@ -255,6 +262,8 @@ export function ChatInputArea({
           onClick={onClick}
           onAttachmentAdd={onAttachmentAdd}
           onAttachmentRemove={onAttachmentRemove}
+          onScriptFiles={isFullscreen ? undefined : onScriptFiles}
+          scriptPickerDisabled={scriptPickerDisabled}
           inlineControls={
             !isFullscreen && llmConfig && systemPromptProvider ? (
               <SystemPromptButton
