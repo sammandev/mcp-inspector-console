@@ -317,7 +317,7 @@ function alternateLoopbackOrigin(origin: string): string | null {
   return url.origin;
 }
 
-export function inspectorDocument(html: string, origin: string): string {
+export function inspectorDocument(html: string, origin: string, defaultServerUrl?: string): string {
   const globals = {
     __MCP_BASE_PATH__: "/mcp",
     __MCP_DEV_MODE__: true,
@@ -326,6 +326,7 @@ export function inspectorDocument(html: string, origin: string): string {
     __MCP_INSPECTOR_MODE__: "embedded",
     __INSPECTOR_VERSION__: "20.3.33",
     __MCP_USE_ANONYMIZED_TELEMETRY__: false,
+    ...(defaultServerUrl && { __MCP_INSPECTOR_DEFAULT_SERVER_URL__: defaultServerUrl }),
   };
   const assignments = Object.entries(globals)
     .map(([name, value]) => `window.${name}=${JSON.stringify(value).replace(/</g, "\\u003c")};`).join("");
@@ -350,6 +351,12 @@ export function mcpUseInspector(): Plugin {
   process.env.MCP_USE_ANONYMIZED_TELEMETRY = "false";
   const localRelay = createLocalRelay();
   const approvedMcpTargets = parseApprovedMcpTargets(process.env.MCP_INSPECTOR_ALLOWED_TARGETS);
+  const configuredDefault = process.env.MCP_INSPECTOR_DEFAULT_SERVER_URL?.trim();
+  const defaultServerUrl = configuredDefault && URL.canParse(configuredDefault)
+    ? new URL(configuredDefault).href : undefined;
+  if (configuredDefault && (!defaultServerUrl || !approvedMcpTargets.has(defaultServerUrl))) {
+    throw new Error("MCP_INSPECTOR_DEFAULT_SERVER_URL must match a URL in MCP_INSPECTOR_ALLOWED_TARGETS");
+  }
   const pegaAiProxyUrl = parsePegaAiProxyUrl(process.env.MCP_INSPECTOR_PEGA_AI_URL);
   const publicOrigins = parsePublicOrigins(process.env.MCP_INSPECTOR_PUBLIC_ORIGINS);
   let accounts: AccountService | undefined;
@@ -438,7 +445,7 @@ export function mcpUseInspector(): Plugin {
         const preview = !("transformIndexHtml" in server);
         const path = fileURLToPath(new URL(preview ? "./dist/index.html" : "./index.html", import.meta.url));
         void readFile(path, "utf8").then(async (html) => {
-          const output = inspectorDocument(preview ? html : await server.transformIndexHtml(INSPECTOR_PATH, html), origin.origin);
+          const output = inspectorDocument(preview ? html : await server.transformIndexHtml(INSPECTOR_PATH, html), origin.origin, defaultServerUrl);
           response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
           response.end(request.method === "HEAD" ? undefined : output);
         }).catch(next);

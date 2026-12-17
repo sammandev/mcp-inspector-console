@@ -4,7 +4,53 @@ import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
+
+test("seeds Script Audit on the server list and honors removal", async ({ page, baseURL }) => {
+  const defaultUrl = "https://script-audit.example.test/mcp";
+  const customUrl = new URL("/custom-fixture/mcp", baseURL).href;
+  await page.addInitScript((url) => {
+    Object.assign(window, { __MCP_INSPECTOR_DEFAULT_SERVER_URL__: url });
+  }, defaultUrl);
+  await page.route("https://**", (route) => route.abort());
+  const mcpFixture = async (route: Route, name: string) => {
+    const request = route.request();
+    if (request.method() !== "POST") return route.fulfill({ status: 405 });
+    const message = request.postDataJSON() as { id?: number; method: string };
+    if (message.id === undefined) return route.fulfill({ status: 202 });
+    const result = message.method === "initialize" ? {
+      protocolVersion: "2025-03-26",
+      capabilities: { tools: {} },
+      serverInfo: { name, version: "1.0.0" },
+    } : message.method === "tools/list" ? { tools: [] } : {};
+    await route.fulfill({ json: { jsonrpc: "2.0", id: message.id, result } });
+  };
+  await page.route(customUrl, (route) => mcpFixture(route, "custom-mcp"));
+  await page.route("**/mcp/inspector/api/proxy", (route) =>
+    route.request().headers()["x-target-url"] === defaultUrl
+      ? mcpFixture(route, "script-audit-mcp") : route.continue());
+
+  await page.goto("/mcp/inspector");
+  const list = page.getByTestId("connected-servers-scroll");
+  const tile = list.getByTestId(`server-tile-${defaultUrl}`);
+  await expect(tile.getByRole("heading", { name: "script-audit-mcp", exact: true })).toBeVisible();
+  await expect(tile.getByTestId("server-tile-status-ready")).toBeVisible();
+  await expect(page).toHaveTitle("Inspector | Servers");
+  await tile.click();
+  await expect(page).toHaveURL(/\bserver=/);
+
+  await page.goto("/mcp/inspector");
+  await expect(tile).toBeVisible();
+  await page.getByTestId("connection-form-url-input").fill(customUrl);
+  await page.getByTestId("connection-form-connect-button").click();
+  const customTile = list.getByTestId(`server-tile-${customUrl}`);
+  await expect(customTile.getByTestId("server-tile-status-ready")).toBeVisible();
+  await tile.getByTestId("server-tile-remove").click();
+  await expect(tile).toHaveCount(0);
+  await page.reload();
+  await expect(customTile).toBeVisible();
+  await expect(tile).toHaveCount(0);
+});
 
 async function chooseOption(page: Page, scope: Page | Locator, label: string, option: string) {
   const combobox = scope.getByRole("combobox", { name: label, exact: true });

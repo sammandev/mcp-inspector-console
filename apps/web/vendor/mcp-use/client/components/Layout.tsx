@@ -6,7 +6,7 @@ import {
   type EmbeddedConfig,
   type TabType,
 } from "@/client/context/InspectorContext";
-import { useAutoConnect } from "@/client/hooks/useAutoConnect";
+import { findAutoConnectConnection, useAutoConnect } from "@/client/hooks/useAutoConnect";
 import { cn } from "@/client/lib/utils";
 import { useKeyboardShortcuts } from "@/client/hooks/useKeyboardShortcuts";
 import { useSavedRequests } from "@/client/hooks/useSavedRequests";
@@ -430,6 +430,34 @@ export function Layout({ children }: LayoutProps) {
     configLoaded,
     embedded: isEmbedded,
   });
+
+  const consideredDefaultServer = useRef(false);
+  useEffect(() => {
+    if (!configLoaded || isEmbedded || consideredDefaultServer.current) return;
+    const url = (window as Window & { __MCP_INSPECTOR_DEFAULT_SERVER_URL__?: string })
+      .__MCP_INSPECTOR_DEFAULT_SERVER_URL__;
+    const params = new URLSearchParams(location.search);
+    if (!url || params.has("autoConnect") || params.has("server")) return;
+
+    consideredDefaultServer.current = true;
+    const storageKey = "mcp-inspector:seeded-default-server";
+    try {
+      if (localStorage.getItem(storageKey) === url) return;
+    } catch {}
+
+    if (!findAutoConnectConnection(connections, url)) {
+      addServer(url, toMcpServerConfig({
+        url,
+        name: "script-audit-mcp",
+        transportType: "http",
+        connectionMode: "proxy",
+        proxyConfig: { proxyAddress: getDefaultInspectorProxyAddress() },
+      }));
+    }
+    try {
+      localStorage.setItem(storageKey, url);
+    } catch {}
+  }, [addServer, configLoaded, connections, isEmbedded, location.search]);
 
   // Shell inline style can stay #0c0c0d until a full reload; match VT backdrop for crossfade.
   useEffect(() => {

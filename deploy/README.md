@@ -94,6 +94,12 @@ editor .env                  # replace every replace_me value privately
 - `MCP_INSPECTOR_PUBLIC_ORIGINS` must list the exact origin that browsers
   use, for example `http://10.176.2.139:7000`. Add an entry for every
   hostname that also points at the server.
+- Set `MCP_INSPECTOR_DEFAULT_SERVER_URL` to the Script Audit MCP endpoint,
+  for example `http://10.176.2.139:39064/mcp`. The same URL must be in
+  `MCP_INSPECTOR_ALLOWED_TARGETS`. For an existing deployment, add the
+  setting to its current `deploy/.env` before redeploying; do not replace
+  that file. Leave the setting unset to disable the default. The Inspector
+  adds it once per browser, and users can remove it or add other servers.
 - Back up `MCP_INSPECTOR_ENCRYPTION_KEY`. Without it, saved provider keys
   and chats cannot be read.
 
