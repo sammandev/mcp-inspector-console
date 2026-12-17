@@ -1,4 +1,4 @@
-// Modified for the combined Inspector: add Script Audit bundle file imports.
+// Modified for the combined Inspector: add Script Audit file imports.
 import { Input } from "@/client/components/ui/input";
 import { Label } from "@/client/components/ui/label";
 import { Switch } from "@/client/components/ui/switch";
@@ -11,19 +11,20 @@ import {
   SelectValue,
 } from "@/client/components/ui/select";
 import type { Tool } from "@mcp-use/client/react";
-import { BundleScriptUpload } from "../../../../../src/features/BundleScriptUpload.js";
+import { ScriptAuditFileUpload } from "../../../../../src/features/BundleScriptUpload.js";
 import { extractEnumValues, resolveToolPropertySchema } from "./schema-utils";
 
 function getBundleUploadField(toolName: string, key: string, schema: unknown, root: Record<string, unknown>) {
-  const field = toolName === "compare_plan_to_bundle" && key === "bundle" ? "bundle"
+  const field = toolName === "autofix_ini_bundle" && key === "files" ? "files"
+    : toolName === "compare_plan_to_bundle" && key === "bundle" ? "bundle"
     : toolName === "compose_ini_bundle" && key === "comparison" ? "comparison" : null;
   if (!field) return null;
   const argument = resolveToolPropertySchema(schema, root);
-  const bundle = field === "bundle" ? argument : resolveToolPropertySchema(argument.properties?.bundle, root);
-  const files = resolveToolPropertySchema(bundle.properties?.files, root);
+  const bundle = field === "comparison" ? resolveToolPropertySchema(argument.properties?.bundle, root) : argument;
+  if (field !== "files" && (argument.type !== "object" || bundle.type !== "object")) return null;
+  const files = field === "files" ? argument : resolveToolPropertySchema(bundle.properties?.files, root);
   const file = resolveToolPropertySchema(files.items, root);
-  return argument.type === "object" && bundle.type === "object" && files.type === "array"
-    && file.type === "object"
+  return files.type === "array" && file.type === "object"
     && resolveToolPropertySchema(file.properties?.name, root).type === "string"
     && resolveToolPropertySchema(file.properties?.text, root).type === "string" ? field : null;
 }
@@ -179,7 +180,7 @@ export function ToolInputForm({
                 )}
               </div>
               {uploadField && (
-                <BundleScriptUpload
+                <ScriptAuditFileUpload
                   key={selectedTool.name}
                   field={uploadField}
                   value={stringValue}
@@ -240,6 +241,8 @@ export function ToolInputForm({
           );
         }
 
+        const isLogUpload = selectedTool.name === "match_troubleshooting_log" && key === "log" && typedProp.type === "string";
+        const TextInput = isLogUpload ? Textarea : Input;
         return (
           <div key={key} className="space-y-2">
             <div className="flex items-start justify-between gap-2">
@@ -270,16 +273,25 @@ export function ToolInputForm({
                 </div>
               )}
             </div>
-            <Input
+            {isLogUpload && (
+              <ScriptAuditFileUpload
+                key={selectedTool.name}
+                field="log"
+                value={stringValue}
+                disabled={sendEmptyFields?.has(key) ?? false}
+                onChange={(value) => onArgChange(key, value)}
+              />
+            )}
+            <TextInput
               id={key}
               data-testid={`tool-param-${key}`}
               data-tool-argument-input="true"
               value={stringValue}
-              onChange={(e) => onArgChange(key, e.target.value)}
-              onPaste={(e) => handlePaste(e, key)}
+              onChange={(event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onArgChange(key, event.target.value)}
+              onPaste={(event: React.ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>) => handlePaste(event, key)}
               placeholder={`Enter ${key}`}
               disabled={sendEmptyFields?.has(key) ?? false}
-              className={`${!isSet ? "opacity-70" : ""} ${
+              className={`${isLogUpload ? "min-h-[100px]" : ""} ${!isSet ? "opacity-70" : ""} ${
                 autoFilledFields?.has(key)
                   ? "animate-pulse ring-2 ring-green-500 dark:ring-green-400"
                   : ""

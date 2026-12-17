@@ -73,6 +73,7 @@ import { resolveSystemPrompt } from "./chat/system-prompt/local-storage";
 import type { ChatSystemPromptProvider } from "./chat/system-prompt/types";
 import { useWidgetDebug } from "../context/WidgetDebugContext";
 import type { ChatBodyBuilder, MessageAttachment } from "./chat/types";
+import type { BundleScript } from "../../../../src/features/BundleScriptUpload.js";
 import { resolveChatToolPolicy } from "./chat/chat-tool-policy";
 import { buildChatCspAudit } from "./chat/csp-bridge";
 import { useChatSessions } from "./chat/useChatSessions";
@@ -101,7 +102,10 @@ export interface ChatBridgeAdapter {
 export interface ChatTabProps {
   connection: MCPConnection;
   isConnected: boolean;
-  scriptAttachments?: Pick<React.ComponentProps<typeof ChatInputArea>, "onScriptFiles" | "scriptPickerDisabled" | "bundleControls">;
+  scriptAttachments?: Pick<React.ComponentProps<typeof ChatInputArea>, "onScriptFiles" | "scriptPickerDisabled" | "bundleControls"> & {
+    files: BundleScript[];
+    onSent: (files: BundleScript[]) => void;
+  };
   useClientSide?: boolean;
   /** Enable global keyboard shortcuts (Cmd+O for new chat). Default: true.
    *  Set to false when embedding to avoid conflicts with host app shortcuts. */
@@ -1324,6 +1328,7 @@ export function ChatTab({
   );
 
   const handleSendMessage = useCallback(() => {
+    if (effectiveClientSide && scriptAttachments?.scriptPickerDisabled) return;
     // Can send if there's text, prompt results, or attachments
     const hasContent =
       inputValue.trim() || results.length > 0 || attachments.length > 0;
@@ -1339,13 +1344,19 @@ export function ChatTab({
     ) {
       setInternalChatTitle(CHAT_TITLE_PLACEHOLDER);
     }
-    void sendMessage(inputValue, results);
+    const scriptFiles = effectiveClientSide ? scriptAttachments?.files : undefined;
+    void sendMessage(inputValue, results, undefined, scriptFiles?.length ? {
+      scriptFiles,
+      onAccepted: () => scriptAttachments?.onSent(scriptFiles),
+    } : undefined);
     setInputValue("");
     clearPromptResults();
   }, [
     inputValue,
     results,
     sendMessage,
+    effectiveClientSide,
+    scriptAttachments,
     clearPromptResults,
     attachments,
     activeSessionId,

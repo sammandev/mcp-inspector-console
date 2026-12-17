@@ -1,5 +1,6 @@
 // Modified for the combined Inspector: default the local chat provider to PegaAI.
 import { DEFAULT_OLLAMA_BASE_URL, type ProviderName } from "@mcp-use/agent";
+import type { BundleScript } from "../../../../../src/features/BundleScriptUpload.js";
 import {
   isPegaAiBaseUrl,
   PEGA_AI_BASE_URL,
@@ -20,6 +21,7 @@ export interface Message {
   content: string | Array<{ index: number; type: string; text: string }>;
   timestamp: number;
   attachments?: MessageAttachment[];
+  scriptFiles?: BundleScript[];
   parts?: Array<{
     type: "text" | "tool-invocation";
     text?: string;
@@ -64,6 +66,7 @@ export type ChatBodyBuilder = (
 export interface SendMessageOptions {
   throwOnError?: boolean;
   onAccepted?: () => void;
+  scriptFiles?: BundleScript[];
   /** Internal: replay a persisted OAuth-interrupted turn without duplicating its user message. */
   resumeExistingTurn?: boolean;
 }

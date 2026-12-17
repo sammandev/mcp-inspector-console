@@ -1,3 +1,4 @@
+// Modified for the combined Inspector: show sent script attachments.
 import { TextShimmer } from "@/client/components/ui/text-shimmer";
 import { memo, useCallback, useMemo, useRef, type RefObject } from "react";
 import type { MessageContentBlock } from "@/client/types/message-content-block";
@@ -5,7 +6,7 @@ import { AssistantMessage } from "./AssistantMessage";
 import { ToolCallDisplay } from "./ToolCallDisplay";
 import { ToolResultRenderer } from "./ToolResultRenderer";
 import { UserMessage } from "./UserMessage";
-import type { LLMConfig, MessageAttachment } from "./types";
+import type { LLMConfig, Message as ChatMessage, MessageAttachment } from "./types";
 import { isViewTool } from "@mcp-use/client/react";
 import { buildMessageTokenMap, type InspectorTraceEvent } from "./trace";
 import { normalizeWidgetMessage } from "./widget-message";
@@ -16,6 +17,7 @@ interface Message {
   content: string | Array<{ index: number; type: string; text: string }>;
   timestamp: number;
   attachments?: MessageAttachment[];
+  scriptFiles?: ChatMessage["scriptFiles"];
   parts?: Array<{
     type: "text" | "tool-invocation";
     text?: string;
@@ -239,6 +241,7 @@ export const MessageList = memo(
                 content={contentStr}
                 timestamp={message.timestamp}
                 attachments={message.attachments}
+                scriptFiles={message.scriptFiles}
                 inputTokens={messageTokenMap.get(message.id)?.inputTokens}
               />
             );

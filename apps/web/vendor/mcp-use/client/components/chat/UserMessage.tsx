@@ -1,12 +1,15 @@
+// Modified for the combined Inspector: show sent script filenames.
 import { useMemo } from "react";
+import { FileText } from "lucide-react";
 import { ChatMessage } from "@/client/components/ui/chat-message";
 import { MessageMetaActions } from "./MessageMetaActions";
-import type { MessageAttachment } from "./types";
+import type { Message, MessageAttachment } from "./types";
 
 interface UserMessageProps {
   content: string;
   timestamp?: Date | number;
   attachments?: MessageAttachment[];
+  scriptFiles?: Message["scriptFiles"];
   inputTokens?: number;
 }
 
@@ -25,6 +28,7 @@ export function UserMessage({
   content,
   timestamp,
   attachments,
+  scriptFiles,
   inputTokens,
 }: UserMessageProps) {
   const files = useMemo(
@@ -34,13 +38,23 @@ export function UserMessage({
 
   if (
     (!content || content.length === 0) &&
-    (!attachments || attachments.length === 0)
+    !attachments?.length && !scriptFiles?.length
   ) {
     return null;
   }
 
   return (
     <div data-testid="chat-message-user" className="flex flex-col items-end">
+      {!!scriptFiles?.length && (
+        <ul aria-label="Sent scripts" className="mb-1 flex max-w-full flex-wrap justify-end gap-1.5">
+          {scriptFiles.map(({ name }) => (
+            <li key={name} className="flex min-w-0 max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-sm">
+              <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="truncate" title={name}>{name}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <ChatMessage
         from="user"
         files={files}

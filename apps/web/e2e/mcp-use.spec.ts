@@ -6,6 +6,70 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page, Route } from "@playwright/test";
 
+test("imports Script Audit file parameters without executing automatically", async ({ page, baseURL }) => {
+  const server = new URL("/upload-fixture/mcp", baseURL).href;
+  const calls: unknown[] = [];
+  const filesSchema = { type: "array", items: { type: "object", properties: { name: { type: "string" }, text: { type: "string" } } } };
+  await page.route(server, async (route) => {
+    const request = route.request();
+    if (request.method() !== "POST") return route.fulfill({ status: 405 });
+    const message = request.postDataJSON() as { id?: number; method: string; params?: unknown };
+    if (message.id === undefined) return route.fulfill({ status: 202 });
+    if (message.method === "tools/call") calls.push(message.params);
+    const results: Record<string, unknown> = {
+      initialize: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "script-audit-fixture", version: "1.0.0" } },
+      "tools/list": { tools: [
+        { name: "autofix_ini_bundle", inputSchema: { type: "object", properties: { files: filesSchema, selected_flow: { type: "string" } }, required: ["files", "selected_flow"] } },
+        { name: "match_troubleshooting_log", inputSchema: { type: "object", properties: { log: { type: "string" } }, required: ["log"] } },
+        { name: "read_file_references", inputSchema: { type: "object", properties: { files: { type: "array", items: { type: "string" } }, log: { type: "string" } } } },
+      ] },
+      "tools/call": { content: [{ type: "text", text: "Upload fixture result" }] },
+    };
+    await route.fulfill({ json: { jsonrpc: "2.0", id: message.id, result: results[message.method] ?? {} } });
+  });
+  const choose = async (label: string, files: Array<{ name: string; mimeType: string; buffer: Buffer }>) => {
+    const button = page.getByRole("button", { name: label, exact: true });
+    await expect(button).toBeVisible();
+    const chooser = page.waitForEvent("filechooser");
+    await button.click();
+    await (await chooser).setFiles(files);
+  };
+  const upload = (name: string, content: string | Buffer) => ({ name, mimeType: "text/plain", buffer: Buffer.from(content) });
+  const execute = page.getByTestId("tool-execution-execute-button");
+  await page.goto(`/mcp/inspector?server=${encodeURIComponent(server)}&tab=tools`);
+  await page.getByTestId("tool-item-autofix_ini_bundle").click();
+  const files = page.getByTestId("tool-param-files");
+  const selectedFlow = "[TEST FLOW:Fixture]";
+  const keep = { name: "keep.txt", text: "keep me\n" };
+  const script = { name: "MAIN_FLOW.ini", text: `\uFEFF${selectedFlow}\r\n` };
+  await files.fill(JSON.stringify([keep, { name: "main_flow.ini", text: "replace me" }]));
+  await page.getByTestId("tool-param-selected_flow").fill(selectedFlow);
+  await choose("Add scripts", [upload(script.name, script.text)]);
+  await expect.poll(async () => JSON.parse(await files.inputValue())).toEqual([keep, script]);
+  expect(calls).toEqual([]);
+  await execute.click();
+  await expect.poll(() => calls[0]).toMatchObject({ name: "autofix_ini_bundle", arguments: { files: [keep, script], selected_flow: selectedFlow } });
+  await expect(page.getByText("Upload fixture result", { exact: true }).first()).toBeVisible();
+
+  await page.getByTestId("tool-item-match_troubleshooting_log").click();
+  const log = page.getByTestId("tool-param-log");
+  const logText = "  first line\r\nsecond line\r\n";
+  await log.fill("previous log");
+  await choose("Upload log", [upload("run.log", Buffer.alloc(1_000_001, 97))]);
+  await expect(page.getByRole("alert").filter({ hasText: "1,000,000 bytes" })).toBeVisible();
+  await expect(log).toHaveValue("previous log");
+  await choose("Upload log", [upload("run.log", logText)]);
+  await expect(log).toHaveValue("  first line\nsecond line\n");
+  expect(calls).toHaveLength(1);
+  await execute.click();
+  await expect.poll(() => calls[1]).toMatchObject({ name: "match_troubleshooting_log", arguments: { log: logText } });
+
+  await page.getByTestId("tool-item-read_file_references").click();
+  await expect(page.getByTestId("tool-param-files")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add scripts", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Upload log", exact: true })).toHaveCount(0);
+});
+
 test("seeds Script Audit on the server list and honors removal", async ({ page, baseURL }) => {
   const defaultUrl = "https://script-audit.example.test/mcp";
   const customUrl = new URL("/custom-fixture/mcp", baseURL).href;

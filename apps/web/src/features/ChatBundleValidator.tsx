@@ -31,13 +31,16 @@ function getTestFlows(files: BundleScript[]) {
   return [...flows.values()];
 }
 
-export function useBundleValidation({ connected, validate, openInTools }: {
+export function useBundleValidation({ serverId, connected, validate, openInTools }: {
+  serverId?: string;
   connected: boolean;
   validate: (args: BundleArguments) => Promise<unknown>;
   openInTools: () => void;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<BundleScript[]>([]);
+  const [draft, setDraft] = useState<{ serverId?: string; files: BundleScript[] }>();
+  const chatFiles = draft?.serverId === serverId ? draft?.files ?? [] : [];
   const [dialect, setDialect] = useState("standard");
   const [flow, setFlow] = useState("");
   const [pending, setPending] = useState(false);
@@ -51,13 +54,19 @@ export function useBundleValidation({ connected, validate, openInTools }: {
   const busy = pending || reading;
   const canValidate = connected && !busy && hasMainFile && !!selectedFlow;
 
-  async function addScripts(selected: File[]) {
+  async function addScripts(selected: File[], forChat = false) {
     if (!connected || busy || !selected.length) return;
     setAttachmentError("");
     setReading(true);
     try {
       const decoded = await mergeBundleScripts(files, selected);
       setFiles(decoded);
+      if (forChat) {
+        const names = new Set([...chatFiles, ...selected].map((file) => file.name.toLowerCase()));
+        setDraft({ serverId, files: decoded.filter((file) => names.has(file.name.toLowerCase())) });
+      } else {
+        setDraft((current) => current && { ...current, files: current.files.filter((file) => decoded.includes(file)) });
+      }
       if (!getTestFlows(decoded).some((option) => option.inMain && option.header === flow)) setFlow("");
       setValidationError("");
       setResult(undefined);
@@ -87,14 +96,21 @@ export function useBundleValidation({ connected, validate, openInTools }: {
     }
   }
 
-  const fileList = files.length > 0 && (
+  function removeChatFiles(removed: BundleScript[]) {
+    setDraft((current) => current && {
+      ...current, files: current.files.filter((file) => !removed.includes(file)),
+    });
+  }
+
+  const fileList = (selectedFiles: BundleScript[]) => selectedFiles.length > 0 && (
     <ul aria-label="Selected test scripts" className="flex min-w-0 flex-wrap gap-1.5">
-      {files.map((file) => (
+      {selectedFiles.map((file) => (
         <li key={file.name} className="flex min-w-0 max-w-full items-center gap-1.5 rounded-md border pl-2">
           <FileText className="size-4 shrink-0 text-muted-foreground" />
           <span className="truncate" title={file.name}>{file.name}</span>
           <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${file.name}`} title={`Remove ${file.name}`} disabled={busy} onClick={() => {
             const remaining = files.filter((selected) => selected !== file);
+            removeChatFiles([file]);
             setFiles(remaining);
             if (!getTestFlows(remaining).some((option) => option.inMain && option.header === flow)) setFlow("");
             setAttachmentError("");
@@ -111,13 +127,15 @@ export function useBundleValidation({ connected, validate, openInTools }: {
   </>;
 
   return {
-    addScripts,
+    addChatScripts: (selected: File[]) => addScripts(selected, true),
+    chatFiles,
+    removeChatFiles,
     busy,
-    chatControls: files.length || attachmentError || reading ? (
+    chatControls: chatFiles.length || attachmentError || reading ? (
       <section aria-label="Test script attachments" className="mb-2 min-w-0 rounded-lg border bg-background p-2 text-sm">
         <div className="flex flex-wrap items-start gap-2">
-          <div className="max-h-16 min-w-0 flex-1 basis-40 overflow-y-auto">{fileList}</div>
-          {files.length > 0 && (
+          <div className="max-h-16 min-w-0 flex-1 basis-40 overflow-y-auto">{fileList(chatFiles)}</div>
+          {chatFiles.length > 0 && (
             <Button type="button" variant="outline" size="sm" disabled={reading} onClick={openInTools}>
               Open in Tools <ArrowRight />
             </Button>
@@ -139,7 +157,7 @@ export function useBundleValidation({ connected, validate, openInTools }: {
               <Paperclip /> Add scripts
             </Button>
           </div>
-          {fileList}
+          {fileList(files)}
           {files.length > 0 && (
             <>
               <div className="flex flex-wrap items-end gap-2">

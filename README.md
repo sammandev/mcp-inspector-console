@@ -25,6 +25,15 @@ Light/Dark theme toggle (dark by default). "Add to Client" and the Command Palet
   the UI. The attributed fork of the MIT mcp-use Inspector client is in
   `apps/web/vendor/mcp-use`; modified source files are listed in its manifest
   and marked `Modified for the combined Inspector:`.
+- **Script attachments in Chat:** when the connected server offers
+  `validate_ini_bundle`, attach UTF-8 `.ini` or `.txt` files and send a message
+  to share their text with the configured model. Follow-ups can refer to the
+  sent files, and chat-driven bundle validation can pass their original text
+  to the tool. **Open in Tools** remains available for manual validation.
+- **Script Audit file parameters in Tools:** **Add scripts** imports UTF-8
+  `.ini` and `.txt` files into the `autofix_ini_bundle` file array. **Upload log**
+  fills the `match_troubleshooting_log` text field from a UTF-8 `.log` or `.txt`
+  file up to 1,000,000 bytes. Imports stay editable and do not run the tool.
 - **Protocol:** raw and batched JSON-RPC requests, pagination, filterable
   traffic and request history, plus redacted Network and Console diagnostics.
   Protocol rows pair each request with its status, duration, parameters, and
