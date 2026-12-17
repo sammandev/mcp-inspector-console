@@ -46,7 +46,7 @@ export function UserMessage({
   return (
     <div data-testid="chat-message-user" className="flex flex-col items-end">
       {!!scriptFiles?.length && (
-        <ul aria-label="Sent scripts" className="mb-1 flex max-w-full flex-wrap justify-end gap-1.5">
+        <ul aria-label="Sent files" className="mb-1 flex max-w-full flex-wrap justify-end gap-1.5">
           {scriptFiles.map(({ name }) => (
             <li key={name} className="flex min-w-0 max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-sm">
               <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />

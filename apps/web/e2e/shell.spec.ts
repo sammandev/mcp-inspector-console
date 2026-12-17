@@ -19,6 +19,23 @@ function guardNetwork(page: Page) {
   return external;
 }
 
+test("workspace connection options follow the app theme", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.goto("/workspace");
+
+  const connection = page.getByRole("combobox", { name: "Connection selector" });
+  const options = page.getByRole("listbox");
+  await connection.click();
+  await expect(connection).toHaveAttribute("aria-expanded", "true");
+  await expect(options.getByRole("option")).toHaveText("No connection — scaffold");
+  const lightBackground = await options.evaluate((popup) => getComputedStyle(popup).backgroundColor);
+  await page.keyboard.press("Escape");
+  await expect(options).toBeHidden();
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  await connection.click();
+  await expect(options).not.toHaveCSS("background-color", lightBackground);
+});
+
 test("desktop destinations select real placeholder content without external network", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const external = guardNetwork(page);

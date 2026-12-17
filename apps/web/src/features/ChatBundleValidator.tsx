@@ -3,9 +3,11 @@ import { ArrowRight, FileCheck, FileText, Paperclip, X } from "lucide-react";
 import { Button } from "@/client/components/ui/button";
 import { downloadJSON } from "@/client/utils/jsonUtils";
 import { mergeBundleScripts, type BundleScript } from "./BundleScriptUpload.js";
+import { isBundleScriptName, mergeChatTextFiles, type ChatTextFile } from "./ChatTextFiles.js";
+import { StyledSelect } from "./StyledSelect.js";
 
 const mainFlowName = "main_flow.ini";
-const fieldClass = "min-w-0 w-full rounded-md border bg-background px-2 py-1.5 text-sm";
+const fieldClass = "min-w-0 w-full";
 export const bundleToolName = "validate_ini_bundle";
 
 type BundleArguments = {
@@ -31,15 +33,16 @@ function getTestFlows(files: BundleScript[]) {
   return [...flows.values()];
 }
 
-export function useBundleValidation({ serverId, connected, validate, openInTools }: {
+export function useBundleValidation({ serverId, connected, chatConnected, validate, openInTools }: {
   serverId?: string;
   connected: boolean;
+  chatConnected: boolean;
   validate: (args: BundleArguments) => Promise<unknown>;
   openInTools: () => void;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<BundleScript[]>([]);
-  const [draft, setDraft] = useState<{ serverId?: string; files: BundleScript[] }>();
+  const [draft, setDraft] = useState<{ serverId?: string; files: ChatTextFile[] }>();
   const chatFiles = draft?.serverId === serverId ? draft?.files ?? [] : [];
   const [dialect, setDialect] = useState("standard");
   const [flow, setFlow] = useState("");
@@ -55,23 +58,28 @@ export function useBundleValidation({ serverId, connected, validate, openInTools
   const canValidate = connected && !busy && hasMainFile && !!selectedFlow;
 
   async function addScripts(selected: File[], forChat = false) {
-    if (!connected || busy || !selected.length) return;
+    if (!(forChat ? chatConnected : connected) || busy || !selected.length) return;
     setAttachmentError("");
     setReading(true);
     try {
-      const decoded = await mergeBundleScripts(files, selected);
-      setFiles(decoded);
+      let decoded: BundleScript[];
       if (forChat) {
-        const names = new Set([...chatFiles, ...selected].map((file) => file.name.toLowerCase()));
-        setDraft({ serverId, files: decoded.filter((file) => names.has(file.name.toLowerCase())) });
+        const next = await mergeChatTextFiles(chatFiles, files, selected);
+        setDraft({ serverId, files: next.files });
+        if (!selected.some(({ name }) => isBundleScriptName(name))) return;
+        decoded = next.scripts;
       } else {
-        setDraft((current) => current && { ...current, files: current.files.filter((file) => decoded.includes(file)) });
+        decoded = await mergeBundleScripts(files, selected);
+        setDraft((current) => current && {
+          ...current, files: current.files.filter((file) => !isBundleScriptName(file.name) || decoded.includes(file)),
+        });
       }
+      setFiles(decoded);
       if (!getTestFlows(decoded).some((option) => option.inMain && option.header === flow)) setFlow("");
       setValidationError("");
       setResult(undefined);
     } catch (cause) {
-      setAttachmentError(cause instanceof Error ? cause.message : "Could not read script files.");
+      setAttachmentError(cause instanceof Error ? cause.message : "Could not read the selected files.");
     } finally {
       setReading(false);
     }
@@ -96,24 +104,25 @@ export function useBundleValidation({ serverId, connected, validate, openInTools
     }
   }
 
-  function removeChatFiles(removed: BundleScript[]) {
+  function removeChatFiles(removed: ChatTextFile[]) {
     setDraft((current) => current && {
       ...current, files: current.files.filter((file) => !removed.includes(file)),
     });
+    setAttachmentError("");
   }
 
-  const fileList = (selectedFiles: BundleScript[]) => selectedFiles.length > 0 && (
-    <ul aria-label="Selected test scripts" className="flex min-w-0 flex-wrap gap-1.5">
+  const fileList = (selectedFiles: ChatTextFile[], label: string) => selectedFiles.length > 0 && (
+    <ul aria-label={label} className="flex min-w-0 flex-wrap gap-1.5">
       {selectedFiles.map((file) => (
         <li key={file.name} className="flex min-w-0 max-w-full items-center gap-1.5 rounded-md border pl-2">
           <FileText className="size-4 shrink-0 text-muted-foreground" />
           <span className="truncate" title={file.name}>{file.name}</span>
           <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${file.name}`} title={`Remove ${file.name}`} disabled={busy} onClick={() => {
-            const remaining = files.filter((selected) => selected !== file);
             removeChatFiles([file]);
+            if (!isBundleScriptName(file.name)) return;
+            const remaining = files.filter((selected) => selected !== file);
             setFiles(remaining);
             if (!getTestFlows(remaining).some((option) => option.inMain && option.header === flow)) setFlow("");
-            setAttachmentError("");
             setValidationError("");
             setResult(undefined);
           }}><X /></Button>
@@ -122,20 +131,20 @@ export function useBundleValidation({ serverId, connected, validate, openInTools
     </ul>
   );
   const status = <>
-    {reading && <p role="status">Reading scripts...</p>}
+    {reading && <p role="status">Reading files...</p>}
     {attachmentError && <p role="alert" className="break-words text-destructive">{attachmentError}</p>}
   </>;
 
   return {
-    addChatScripts: (selected: File[]) => addScripts(selected, true),
+    addChatFiles: (selected: File[]) => addScripts(selected, true),
     chatFiles,
     removeChatFiles,
     busy,
-    chatControls: chatFiles.length || attachmentError || reading ? (
-      <section aria-label="Test script attachments" className="mb-2 min-w-0 rounded-lg border bg-background p-2 text-sm">
+    chatControls: (showBundleShortcut: boolean) => chatFiles.length || attachmentError || reading ? (
+      <section aria-label="Chat file attachments" className="mb-2 min-w-0 rounded-lg border bg-background p-2 text-sm">
         <div className="flex flex-wrap items-start gap-2">
-          <div className="max-h-16 min-w-0 flex-1 basis-40 overflow-y-auto">{fileList(chatFiles)}</div>
-          {chatFiles.length > 0 && (
+          <div className="max-h-16 min-w-0 flex-1 basis-40 overflow-y-auto">{fileList(chatFiles, "Selected chat files")}</div>
+          {showBundleShortcut && chatFiles.some(({ name }) => isBundleScriptName(name)) && (
             <Button type="button" variant="outline" size="sm" disabled={reading} onClick={openInTools}>
               Open in Tools <ArrowRight />
             </Button>
@@ -157,18 +166,25 @@ export function useBundleValidation({ serverId, connected, validate, openInTools
               <Paperclip /> Add scripts
             </Button>
           </div>
-          {fileList(files)}
+          {fileList(files, "Selected test scripts")}
           {files.length > 0 && (
             <>
               <div className="flex flex-wrap items-end gap-2">
                 <label className="grid min-w-0 flex-1 basis-52 gap-1">
                   Test Flow
-                  <select className={fieldClass} value={selectedFlow} disabled={busy || !flows.length} onChange={(event) => { setFlow(event.target.value); setValidationError(""); setResult(undefined); }}>
-                    <option value="" disabled>{flows.length ? "Select a test flow" : "No TEST FLOW headers found"}</option>
-                    {flows.map(({ header, inMain }) => (
-                      <option key={header} value={header} disabled={!inMain}>{header}{!inMain && " (outside MAIN_FLOW.ini)"}</option>
-                    ))}
-                  </select>
+                  <StyledSelect
+                    label="Test Flow"
+                    className={fieldClass}
+                    value={selectedFlow}
+                    disabled={busy || !flows.length}
+                    placeholder={flows.length ? "Select a test flow" : "No TEST FLOW headers found"}
+                    options={flows.map(({ header, inMain }) => ({
+                      value: header,
+                      label: inMain ? header : `${header} (outside MAIN_FLOW.ini)`,
+                      disabled: !inMain,
+                    }))}
+                    onValueChange={(value) => { setFlow(value); setValidationError(""); setResult(undefined); }}
+                  />
                 </label>
                 <Button type="button" disabled={!canValidate} onClick={() => void submit()}>
                   <FileCheck /> {pending ? "Validating..." : "Validate Bundle"}
@@ -179,10 +195,17 @@ export function useBundleValidation({ serverId, connected, validate, openInTools
                 <summary className="w-fit cursor-pointer text-muted-foreground">Advanced</summary>
                 <label className="mt-2 grid max-w-xs gap-1">
                   Script format
-                  <select className={fieldClass} value={dialect} disabled={busy} onChange={(event) => { setDialect(event.target.value); setValidationError(""); setResult(undefined); }}>
-                    <option value="standard">Standard parser</option>
-                    <option value="checker_legacy">Legacy checker compatibility</option>
-                  </select>
+                  <StyledSelect
+                    label="Script format"
+                    className={fieldClass}
+                    value={dialect}
+                    disabled={busy}
+                    options={[
+                      { value: "standard", label: "Standard parser" },
+                      { value: "checker_legacy", label: "Legacy checker compatibility" },
+                    ]}
+                    onValueChange={(value) => { setDialect(value); setValidationError(""); setResult(undefined); }}
+                  />
                 </label>
               </details>
             </>
@@ -298,10 +321,17 @@ function DiagnosticReport({ report, diagnostics }: { report: Record<string, unkn
 function ReportFilter({ label, value, options, onChange }: {
   label: string; value: string; options: string[]; onChange: (value: string) => void;
 }) {
+  const filterPrefix = "filter:";
   return <label className="grid min-w-0 gap-1">{label}
-    <select className={fieldClass} value={value} onChange={(event) => onChange(event.target.value)}>
-      <option value="">All</option>
-      {options.map((option) => <option key={option} value={option}>{option}</option>)}
-    </select>
+    <StyledSelect
+      label={label}
+      className={fieldClass}
+      value={value ? `${filterPrefix}${value}` : "all"}
+      options={[
+        { value: "all", label: "All" },
+        ...options.map((option) => ({ value: `${filterPrefix}${option}`, label: option })),
+      ]}
+      onValueChange={(next) => onChange(next === "all" ? "" : next.slice(filterPrefix.length))}
+    />
   </label>;
 }

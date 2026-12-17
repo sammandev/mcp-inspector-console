@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { Menu, Moon, PlugZap, Search, Sun, X } from "lucide-react";
 import type { ReactNode } from "react";
+import { StyledSelect } from "../features/StyledSelect.js";
 import type { PublishedExportName } from "../mcp-use-exports.js";
 import { useProviderTheme } from "../useProviderTheme.js";
 
@@ -97,12 +98,19 @@ export function AppShell({ destinations, selected, onSelect, onThemeChange, chil
           <button ref={openerRef} className="icon-button mobile-menu" type="button" aria-label="Open navigation" onClick={() => setMenuOpen(true)}>
             <Menu size={18} />
           </button>
-          <label className="connection-control">
-            <span>Connection</span>
-            <select aria-label="Connection selector" data-testid="connection-selector" defaultValue="offline">
-              <option value="offline">No connection — scaffold</option>
-            </select>
-          </label>
+          <div className="connection-control">
+            <label htmlFor="workspace-connection">Connection</label>
+            <div className="connection-picker">
+              <StyledSelect
+                id="workspace-connection"
+                label="Connection selector"
+                testId="connection-selector"
+                className="connection-trigger"
+                value="offline"
+                options={[{ value: "offline", label: "No connection — scaffold" }]}
+              />
+            </div>
+          </div>
           <div className="topbar-actions">
             <span className="phase-badge">Phase 0</span>
             <ThemeButton onThemeChange={onThemeChange} />

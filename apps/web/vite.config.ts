@@ -48,6 +48,15 @@ export default defineConfig({
   optimizeDeps: {
     entries: ["index.html", "src/inspector-entry.tsx", "src/workspace-entry.tsx"],
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        assetFileNames: ({ names }) => names.includes("pdf.worker.mjs")
+          ? "assets/[name]-[hash].js"
+          : "assets/[name]-[hash][extname]",
+      },
+    },
+  },
   preview: {
     allowedHosts: [...parsePublicOrigins(process.env.MCP_INSPECTOR_PUBLIC_ORIGINS)].map((origin) => new URL(origin).hostname),
   },

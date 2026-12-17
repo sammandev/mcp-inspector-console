@@ -104,6 +104,7 @@ function ConnectionLayoutContent({
   const bundle = useBundleValidation({
     serverId: selectedServer?.id,
     connected: !!hasBundleTool && selectedServer?.state === "ready",
+    chatConnected: !!(embeddedConfig.forceConnected || selectedServer?.state === "ready"),
     validate: (args) => selectedServer!.callTool(bundleToolName, args),
     openInTools: () => {
       setBundleOpenRequest((request) => request + 1);
@@ -349,13 +350,13 @@ function ConnectionLayoutContent({
           <ChatTab
             key={`chat-${selectedServer.id}`}
             connection={selectedServer}
-            scriptAttachments={hasBundleTool && isTabVisible("tools") ? {
-              onScriptFiles: bundle.addChatScripts,
-              scriptPickerDisabled: selectedServer.state !== "ready" || bundle.busy,
-              bundleControls: bundle.chatControls,
+            scriptAttachments={{
+              onScriptFiles: bundle.addChatFiles,
+              scriptPickerDisabled: bundle.busy,
+              bundleControls: bundle.chatControls(!!hasBundleTool && isTabVisible("tools")),
               files: bundle.chatFiles,
               onSent: bundle.removeChatFiles,
-            } : undefined}
+            }}
             isConnected={
               embeddedConfig.forceConnected || selectedServer.state === "ready"
             }

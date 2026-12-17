@@ -3,10 +3,9 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-  SelectValue,
 } from "@/client/components/ui/select";
 
-export type StyledSelectOption = { value: string; label: string };
+export type StyledSelectOption = { value: string; label: string; disabled?: boolean };
 
 export function StyledSelect({
   label,
@@ -22,7 +21,7 @@ export function StyledSelect({
   label: string;
   value: string;
   options: readonly StyledSelectOption[];
-  onValueChange: (value: string) => void;
+  onValueChange?: (value: string) => void;
   placeholder?: string;
   disabled?: boolean;
   id?: string;
@@ -31,12 +30,10 @@ export function StyledSelect({
 }) {
   return (
     <Select value={value} onValueChange={onValueChange} disabled={disabled}>
-      <SelectTrigger id={id} aria-label={label} data-testid={testId} className={className}>
-        <SelectValue placeholder={placeholder} />
-      </SelectTrigger>
+      <SelectTrigger id={id} aria-label={label} data-testid={testId} className={className} placeholder={placeholder} />
       <SelectContent>
         {options.map((option) => (
-          <SelectItem key={option.value} value={option.value} label={option.label}>
+          <SelectItem key={option.value} value={option.value} label={option.label} disabled={option.disabled}>
             {option.label}
           </SelectItem>
         ))}

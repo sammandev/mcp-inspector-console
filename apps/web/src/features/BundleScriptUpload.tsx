@@ -3,10 +3,12 @@ import { Paperclip } from "lucide-react";
 import { Button } from "@/client/components/ui/button";
 
 export type BundleScript = { name: string; text: string };
-type ScriptAuditUploadField = "files" | "bundle" | "comparison" | "log";
-const maxLogBytes = 1_000_000;
+type UploadField = "files" | "bundle" | "comparison" | "log" | "text";
+const maxTextUploadBytes = 1_000_000;
+const textAccept = ".txt,.log,.ini,.md,.csv,.json";
+const logAccept = ".log,.txt";
 
-async function readUtf8(file: File) {
+export async function readUtf8(file: File) {
   try {
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
   } catch {
@@ -38,13 +40,14 @@ function isBundleScript(value: unknown): value is BundleScript {
   return isObject(value) && typeof value.name === "string" && typeof value.text === "string";
 }
 
-async function importFiles(field: ScriptAuditUploadField, value: string, selected: File[]) {
-  if (field === "log") {
+async function importFiles(field: UploadField, value: string, selected: File[]) {
+  if (field === "log" || field === "text") {
     const [file] = selected;
-    if (selected.length !== 1 || !/\.(log|txt)$/i.test(file.name)) {
-      throw new Error("Choose one .log or .txt file.");
+    const accept = field === "log" ? logAccept : textAccept;
+    if (selected.length !== 1 || !accept.split(",").some((extension) => file.name.toLowerCase().endsWith(extension))) {
+      throw new Error(field === "log" ? "Choose one .log or .txt file." : "Choose one .txt, .log, .ini, .md, .csv, or .json file.");
     }
-    if (file.size > maxLogBytes) throw new Error("Choose a log no larger than 1,000,000 bytes.");
+    if (file.size > maxTextUploadBytes) throw new Error("Choose a file no larger than 1,000,000 bytes.");
     return readUtf8(file);
   }
 
@@ -74,7 +77,7 @@ async function importFiles(field: ScriptAuditUploadField, value: string, selecte
 }
 
 export function ScriptAuditFileUpload({ field, value, disabled, onChange }: {
-  field: ScriptAuditUploadField;
+  field: UploadField;
   value: string;
   disabled: boolean;
   onChange: (value: string) => void;
@@ -84,6 +87,8 @@ export function ScriptAuditFileUpload({ field, value, disabled, onChange }: {
   const [reading, setReading] = useState(false);
   const [error, setError] = useState("");
   const isLog = field === "log";
+  const isText = field === "text";
+  const single = isLog || isText;
 
   useLayoutEffect(() => {
     editorVersion.current += 1;
@@ -98,7 +103,7 @@ export function ScriptAuditFileUpload({ field, value, disabled, onChange }: {
       const nextValue = await importFiles(field, value, selected);
       if (!picker.current) return;
       if (editorVersion.current !== version) {
-        throw new Error(isLog ? "The log changed while reading the file. Upload it again to replace the current value."
+        throw new Error(single ? "The argument changed while reading the file. Upload it again to replace the current value."
           : "JSON changed while reading scripts. Add them again to use the latest values.");
       }
       onChange(nextValue);
@@ -111,15 +116,15 @@ export function ScriptAuditFileUpload({ field, value, disabled, onChange }: {
 
   return (
     <div className="space-y-1">
-      <input ref={picker} type="file" accept={isLog ? ".log,.txt" : ".ini,.txt"} multiple={!isLog} hidden onChange={(event) => {
+      <input ref={picker} type="file" accept={isLog ? logAccept : isText ? textAccept : ".ini,.txt"} multiple={!single} hidden onChange={(event) => {
         const selected = Array.from(event.currentTarget.files ?? []);
         event.currentTarget.value = "";
         void loadFiles(selected);
       }} />
       <Button type="button" variant="outline" size="sm" disabled={disabled || reading} onClick={() => picker.current?.click()}>
-        <Paperclip aria-hidden="true" /> {isLog ? "Upload log" : "Add scripts"}
+        <Paperclip aria-hidden="true" /> {isLog ? "Upload log" : isText ? "Upload text" : "Add scripts"}
       </Button>
-      {reading && <p role="status" className="text-xs text-muted-foreground">{isLog ? "Reading log..." : "Reading scripts..."}</p>}
+      {reading && <p role="status" className="text-xs text-muted-foreground">{single ? "Reading file..." : "Reading scripts..."}</p>}
       {error && <p role="alert" className="break-words text-xs text-destructive">{error}</p>}
     </div>
   );

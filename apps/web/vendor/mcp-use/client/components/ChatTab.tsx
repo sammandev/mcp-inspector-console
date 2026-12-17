@@ -1590,7 +1590,7 @@ export function ChatTab({
         </div>
 
         <ChatLandingForm
-          {...scriptAttachments}
+          {...(effectiveClientSide ? scriptAttachments : undefined)}
           serverDisplayName={getServerDisplayName(connection)}
           composerNotice={
             <>
@@ -1751,13 +1751,13 @@ export function ChatTab({
         )}
       </div>
 
-      {(llmConfig || scriptAttachments) && (
+      {(llmConfig || (effectiveClientSide && scriptAttachments)) && (
         <div className="relative shrink-0" data-chat-composer>
           <FullscreenChatOverlay messages={messages} isLoading={isLoading} />
           {toolLimitWarningNode}
           {managedChatNoticeNode}
           <ChatInputArea
-            {...scriptAttachments}
+            {...(effectiveClientSide ? scriptAttachments : undefined)}
             variant={isMcpWidgetFullscreen ? "fullscreen" : "default"}
             inputValue={inputValue}
             isConnected={

@@ -9,6 +9,7 @@ import type { ToolInfo } from "./ToolSelector";
 import { ToolSelector } from "./ToolSelector";
 import type { MessageAttachment } from "./types";
 import { formatFileSize } from "@/client/utils/format";
+import { chatTextAccept } from "../../../../../src/features/ChatTextFiles.js";
 
 interface ChatInputProps {
   variant?: "default" | "fullscreen";
@@ -67,17 +68,17 @@ export function ChatInput({
   const shape = useShape();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isFullscreen = variant === "fullscreen";
-  const canAttachImages = isConnected && !isLoading;
-  const canAttachScripts = !!onScriptFiles && !scriptPickerDisabled;
+  const canAttachImages = isConnected && !isLoading && !scriptPickerDisabled;
+  const canAttachFiles = !!onScriptFiles && canAttachImages;
   const attachLabel = onScriptFiles ? "Attach files" : "Attach images";
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const scripts: File[] = [];
     for (const file of Array.from(e.currentTarget.files ?? [])) {
-      if (onScriptFiles && /\.(ini|txt)$/i.test(file.name)) scripts.push(file);
+      if (onScriptFiles && !file.type.startsWith("image/")) scripts.push(file);
       else if (canAttachImages) onAttachmentAdd(file);
     }
-    if (canAttachScripts && scripts.length) onScriptFiles?.(scripts);
+    if (canAttachFiles && scripts.length) onScriptFiles?.(scripts);
     // Reset input so the same file can be selected again
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
@@ -154,7 +155,7 @@ export function ChatInput({
       <input
         ref={fileInputRef}
         type="file"
-        accept={onScriptFiles ? `${canAttachImages ? "image/*," : ""}.ini,.txt` : "image/*"}
+        accept={onScriptFiles ? `${canAttachImages ? "image/*," : ""}${chatTextAccept}` : "image/*"}
         multiple
         onChange={handleFileSelect}
         className="hidden"
@@ -176,7 +177,7 @@ export function ChatInput({
                 variant="ghost"
                 size="sm"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={!canAttachImages && !canAttachScripts}
+                disabled={!canAttachImages}
                 className="h-auto w-auto aspect-square rounded-full p-2 text-muted-foreground hover:text-foreground"
                 title={attachLabel}
                 aria-label={attachLabel}

@@ -241,8 +241,12 @@ export function ToolInputForm({
           );
         }
 
-        const isLogUpload = selectedTool.name === "match_troubleshooting_log" && key === "log" && typedProp.type === "string";
-        const TextInput = isLogUpload ? Textarea : Input;
+        const marker = (prop as Record<string, unknown> | undefined)?.["x-inspector-text-upload"]
+          ?? resolvedProp["x-inspector-text-upload"];
+        const textUpload = typedProp.type !== "string" ? null
+          : selectedTool.name === "match_troubleshooting_log" && key === "log" ? "log"
+          : marker === true ? "text" : null;
+        const TextInput = textUpload ? Textarea : Input;
         return (
           <div key={key} className="space-y-2">
             <div className="flex items-start justify-between gap-2">
@@ -273,10 +277,10 @@ export function ToolInputForm({
                 </div>
               )}
             </div>
-            {isLogUpload && (
+            {textUpload && (
               <ScriptAuditFileUpload
                 key={selectedTool.name}
-                field="log"
+                field={textUpload}
                 value={stringValue}
                 disabled={sendEmptyFields?.has(key) ?? false}
                 onChange={(value) => onArgChange(key, value)}
@@ -291,7 +295,7 @@ export function ToolInputForm({
               onPaste={(event: React.ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>) => handlePaste(event, key)}
               placeholder={`Enter ${key}`}
               disabled={sendEmptyFields?.has(key) ?? false}
-              className={`${isLogUpload ? "min-h-[100px]" : ""} ${!isSet ? "opacity-70" : ""} ${
+              className={`${textUpload ? "min-h-[100px]" : ""} ${!isSet ? "opacity-70" : ""} ${
                 autoFilledFields?.has(key)
                   ? "animate-pulse ring-2 ring-green-500 dark:ring-green-400"
                   : ""
