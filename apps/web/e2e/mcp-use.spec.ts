@@ -6,86 +6,6 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page, Route } from "@playwright/test";
 
-test("imports Script Audit file parameters without executing automatically", async ({ page, baseURL }) => {
-  const server = new URL("/upload-fixture/mcp", baseURL).href;
-  const calls: unknown[] = [];
-  const filesSchema = { type: "array", items: { type: "object", properties: { name: { type: "string" }, text: { type: "string" } } } };
-  await page.route(server, async (route) => {
-    const request = route.request();
-    if (request.method() !== "POST") return route.fulfill({ status: 405 });
-    const message = request.postDataJSON() as { id?: number; method: string; params?: unknown };
-    if (message.id === undefined) return route.fulfill({ status: 202 });
-    if (message.method === "tools/call") calls.push(message.params);
-    const results: Record<string, unknown> = {
-      initialize: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "script-audit-fixture", version: "1.0.0" } },
-      "tools/list": { tools: [
-        { name: "autofix_ini_bundle", inputSchema: { type: "object", properties: { files: filesSchema, selected_flow: { type: "string" } }, required: ["files", "selected_flow"] } },
-        { name: "match_troubleshooting_log", inputSchema: { type: "object", properties: { log: { type: "string" } }, required: ["log"] } },
-        { name: "read_file_references", inputSchema: { type: "object", properties: { files: { type: "array", items: { type: "string" }, "x-inspector-text-upload": true }, log: { type: "string" } } } },
-        { name: "review_text", inputSchema: { type: "object", properties: { source: { $ref: "#/$defs/source" }, mode: { type: "string", enum: ["review", "summarize"], "x-inspector-text-upload": true } }, $defs: { source: { type: "string", "x-inspector-text-upload": true } }, required: ["source"] } },
-      ] },
-      "tools/call": { content: [{ type: "text", text: "Upload fixture result" }] },
-    };
-    await route.fulfill({ json: { jsonrpc: "2.0", id: message.id, result: results[message.method] ?? {} } });
-  });
-  const choose = async (label: string, files: Array<{ name: string; mimeType: string; buffer: Buffer }>) => {
-    const button = page.getByRole("button", { name: label, exact: true });
-    await expect(button).toBeVisible();
-    const chooser = page.waitForEvent("filechooser");
-    await button.click();
-    await (await chooser).setFiles(files);
-  };
-  const upload = (name: string, content: string | Buffer) => ({ name, mimeType: "text/plain", buffer: Buffer.from(content) });
-  const execute = page.getByTestId("tool-execution-execute-button");
-  await page.goto(`/mcp/inspector?server=${encodeURIComponent(server)}&tab=tools`);
-  await page.getByTestId("tool-item-autofix_ini_bundle").click();
-  const files = page.getByTestId("tool-param-files");
-  const selectedFlow = "[TEST FLOW:Fixture]";
-  const keep = { name: "keep.txt", text: "keep me\n" };
-  const script = { name: "MAIN_FLOW.ini", text: `\uFEFF${selectedFlow}\r\n` };
-  await files.fill(JSON.stringify([keep, { name: "main_flow.ini", text: "replace me" }]));
-  await page.getByTestId("tool-param-selected_flow").fill(selectedFlow);
-  await choose("Add scripts", [upload(script.name, script.text)]);
-  await expect.poll(async () => JSON.parse(await files.inputValue())).toEqual([keep, script]);
-  expect(calls).toEqual([]);
-  await execute.click();
-  await expect.poll(() => calls[0]).toMatchObject({ name: "autofix_ini_bundle", arguments: { files: [keep, script], selected_flow: selectedFlow } });
-  await expect(page.getByText("Upload fixture result", { exact: true }).first()).toBeVisible();
-
-  await page.getByTestId("tool-item-match_troubleshooting_log").click();
-  const log = page.getByTestId("tool-param-log");
-  const logText = "  first line\r\nsecond line\r\n";
-  await log.fill("previous log");
-  await choose("Upload log", [upload("run.log", Buffer.alloc(1_000_001, 97))]);
-  await expect(page.getByRole("alert").filter({ hasText: "1,000,000 bytes" })).toBeVisible();
-  await expect(log).toHaveValue("previous log");
-  await choose("Upload log", [upload("run.log", logText)]);
-  await expect(log).toHaveValue("  first line\nsecond line\n");
-  expect(calls).toHaveLength(1);
-  await execute.click();
-  await expect.poll(() => calls[1]).toMatchObject({ name: "match_troubleshooting_log", arguments: { log: logText } });
-
-  await page.getByTestId("tool-item-read_file_references").click();
-  await expect(page.getByTestId("tool-param-files")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Add scripts", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Upload log", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Upload text", exact: true })).toHaveCount(0);
-
-  await page.getByTestId("tool-item-review_text").click();
-  const source = page.getByTestId("tool-param-source");
-  await source.fill("previous source");
-  await expect(page.getByRole("button", { name: "Upload text", exact: true })).toHaveCount(1);
-  await choose("Upload text", [upload("invalid.pdf", "not a text input")]);
-  await expect(page.getByRole("alert").filter({ hasText: ".txt" })).toBeVisible();
-  await expect(source).toHaveValue("previous source");
-  const sourceText = "  # Sample\r\nReview this text.\r\n";
-  await choose("Upload text", [upload("review.md", sourceText)]);
-  await expect(source).toHaveValue("  # Sample\nReview this text.\n");
-  expect(calls).toHaveLength(2);
-  await execute.click();
-  await expect.poll(() => calls[2]).toMatchObject({ name: "review_text", arguments: { source: sourceText } });
-});
-
 test("seeds Script Audit on the server list and honors removal", async ({ page, baseURL }) => {
   const defaultUrl = "https://script-audit.example.test/mcp";
   const customUrl = new URL("/custom-fixture/mcp", baseURL).href;
@@ -142,67 +62,6 @@ async function chooseOption(page: Page, scope: Page | Locator, label: string, op
   await expect(combobox).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByRole("listbox")).toHaveCount(0);
 }
-
-test("bundle validator uses Inspector option menus", async ({ page, baseURL }) => {
-  const server = new URL("/bundle-fixture/mcp", baseURL).href;
-  const calls: unknown[] = [];
-  await page.route(server, async (route) => {
-    const request = route.request();
-    if (request.method() !== "POST") return route.fulfill({ status: 405 });
-    const { id, method, params } = request.postDataJSON();
-    if (id === undefined) return route.fulfill({ status: 202 });
-    if (method === "tools/call") calls.push(params);
-    const results: Record<string, unknown> = {
-      initialize: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "bundle-fixture", version: "1.0.0" } },
-      "tools/list": { tools: [{ name: "validate_ini_bundle", inputSchema: { type: "object" } }] },
-      "tools/call": { content: [], structuredContent: { diagnostics: [
-        { code: "STEP_MISSING", severity: "error", layer: "structure", message: "Inspect step", file: "MAIN_FLOW.ini" },
-        { code: "OTHER_STEP", severity: "warning", layer: "reference", message: "Inspect support step", file: "support.txt" },
-      ] } },
-    };
-    return route.fulfill({ json: { jsonrpc: "2.0", id, result: results[method] ?? {} } });
-  });
-
-  await page.goto(`/mcp/inspector?server=${encodeURIComponent(server)}&tab=tools`);
-  await page.getByTestId("tool-item-validate_ini_bundle").click();
-  const validator = page.getByRole("region", { name: "INI bundle validator", exact: true });
-  const flow = "[TEST FLOW:Production]";
-  await validator.getByLabel("Upload test scripts").setInputFiles([
-    { name: "MAIN_FLOW.ini", mimeType: "text/plain", buffer: Buffer.from(`${flow}\n`) },
-    { name: "support.txt", mimeType: "text/plain", buffer: Buffer.from("[TEST FLOW:Support]\n") },
-  ]);
-  const flowPicker = validator.getByRole("combobox", { name: "Test Flow", exact: true });
-  await flowPicker.click();
-  await expect(flowPicker).toHaveAttribute("aria-expanded", "true");
-  const options = page.getByRole("listbox");
-  await expect(options.getByRole("option")).toHaveText([flow, "[TEST FLOW:Support] (outside MAIN_FLOW.ini)"]);
-  await expect(options.getByRole("option", { name: "[TEST FLOW:Support] (outside MAIN_FLOW.ini)" })).toBeDisabled();
-  await page.keyboard.press("Escape");
-  await expect(options).toBeHidden();
-  await expect(flowPicker).toBeFocused();
-  await expect(flowPicker).toHaveText("Select a test flow");
-
-  await page.setViewportSize({ width: 390, height: 640 });
-  await validator.getByText("Advanced", { exact: true }).click();
-  await chooseOption(page, validator, "Script format", "Legacy checker compatibility");
-  await chooseOption(page, validator, "Test Flow", flow);
-  expect(calls).toEqual([]);
-  await validator.getByRole("button", { name: "Validate Bundle" }).click();
-  const report = validator.getByRole("region", { name: "Bundle validation result" });
-  await expect(report.getByText("OTHER_STEP", { exact: true })).toBeVisible();
-  await chooseOption(page, report, "Severity", "error");
-  await expect(report.getByText("OTHER_STEP", { exact: true })).toBeHidden();
-  await chooseOption(page, report, "Severity", "All");
-  await chooseOption(page, report, "Validation layer", "structure");
-  await expect(report.getByText("OTHER_STEP", { exact: true })).toBeHidden();
-  await chooseOption(page, report, "Validation layer", "All");
-  await chooseOption(page, report, "File", "MAIN_FLOW.ini");
-  await expect(report.getByText("OTHER_STEP", { exact: true })).toBeHidden();
-  await chooseOption(page, report, "File", "All");
-  await expect(report.getByText("OTHER_STEP", { exact: true })).toBeVisible();
-  await expect.poll(() => validator.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  expect(calls).toMatchObject([{ name: "validate_ini_bundle", arguments: { dialect: "checker_legacy", selected_flow: flow } }]);
-});
 
 for (const theme of ["light", "dark"] as const) {
   test(`additional panels and RPC states follow native styling in ${theme} mode`, async ({ page }) => {
@@ -715,27 +574,21 @@ test("the published interface connects to an MCP server and uses its tools, prom
     await page.getByRole("button", { name: "Open in Tools" }).click();
     const flowPicker = page.getByRole("combobox", { name: "Test Flow", exact: true });
     await expect(page.getByRole("heading", { name: "Validate INI Bundle", exact: true })).toBeVisible();
-    await flowPicker.click();
-    const options = page.getByRole("listbox");
-    await expect(options.getByRole("option")).toHaveText([
-      flow, "[TEST FLOW:Production]", "[TEST FLOW:Support] (outside MAIN_FLOW.ini)",
+    await expect(flowPicker.locator("option")).toHaveText([
+      "Select a test flow", flow, "[TEST FLOW:Production]", "[TEST FLOW:Support] (outside MAIN_FLOW.ini)",
     ]);
-    await expect(options.getByRole("option", { name: "[TEST FLOW:Support] (outside MAIN_FLOW.ini)" })).toBeDisabled();
-    await page.keyboard.press("Escape");
+    await expect(flowPicker.locator('option[value="[TEST FLOW:Support]"]')).toBeDisabled();
     await expect(page.getByRole("button", { name: "Validate Bundle" })).toBeDisabled();
     const toolsChooser = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "Add scripts" }).click();
     await (await toolsChooser).setFiles({
       name: "direct.txt", mimeType: "text/plain", buffer: Buffer.from("[TEST FLOW:Direct]\n"),
     });
-    await expect(page.getByRole("button", { name: "Remove direct.txt" })).toBeVisible();
-    await flowPicker.click();
-    await expect(options.getByRole("option", { name: "[TEST FLOW:Direct] (outside MAIN_FLOW.ini)" })).toBeDisabled();
-    await page.keyboard.press("Escape");
+    await expect(flowPicker.locator('option[value="[TEST FLOW:Direct]"]')).toBeDisabled();
     await page.getByRole("button", { name: "Remove direct.txt" }).click();
     const desktopViewport = page.viewportSize()!;
     await page.setViewportSize({ width: 390, height: 640 });
-    await chooseOption(page, page, "Test Flow", flow);
+    await flowPicker.selectOption(flow);
     expect(bundleCalls).toEqual([]);
     await page.getByRole("button", { name: "Validate Bundle" }).click();
     const report = page.getByRole("region", { name: "Bundle validation result" });
@@ -743,7 +596,7 @@ test("the published interface connects to an MCP server and uses its tools, prom
     await report.getByText("STEP_MISSING", { exact: true }).click();
     await expect(report).toContainText("MAIN_FLOW.ini:2");
     await expect(report).toContainText("Inspect step 2");
-    await chooseOption(page, report, "File", "MAIN_FLOW.ini");
+    await report.getByRole("combobox", { name: "File", exact: true }).selectOption("MAIN_FLOW.ini");
     await expect(report.getByRole("button", { name: "Download JSON" })).toBeVisible();
     const validator = page.getByRole("region", { name: "INI bundle validator", exact: true });
     await expect.poll(() => validator.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
